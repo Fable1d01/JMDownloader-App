@@ -191,6 +191,62 @@ class DownloadManagerPersistenceTest(unittest.TestCase):
         # Must not collide with task-1 / task-2 from before the restart.
         self.assertEqual(third.task_id, "task-3")
 
+    def test_retry_reruns_failed_task(self):
+        attempts = {"n": 0}
+
+        def runner(spec, sink, cancel_event):
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                raise RuntimeError("first attempt fails")
+            sink.add_total(1)
+            sink.image_done()
+
+        manager = self._manager(runner)
+        task = manager.create_download("123")
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(task.task_id).status == "failed")
+        )
+
+        retried = manager.retry_task(task.task_id)
+        self.assertEqual(retried.task_id, task.task_id)
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(task.task_id).status == "completed")
+        )
+        done = manager.get_task(task.task_id)
+        self.assertEqual(done.error, "")
+        self.assertEqual(done.downloaded, 1)
+
+    def test_retry_rejects_completed_task(self):
+        manager = self._manager(lambda *a: None)
+        task = manager.create_download("123")
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(task.task_id).status == "completed")
+        )
+
+        with self.assertRaises(WorkerError) as raised:
+            manager.retry_task(task.task_id)
+        self.assertEqual(raised.exception.status_code, 409)
+
+    def test_retry_after_restart_uses_stored_task(self):
+        manager = self._manager(lambda spec, sink, ce: (_ for _ in ()).throw(RuntimeError("x")))
+        task = manager.create_download("123")
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(task.task_id).status == "failed")
+        )
+
+        reopened = DownloadManager(runner=lambda *a: None, store=self._store())
+        retried = reopened.retry_task(task.task_id)
+        self.assertEqual(retried.task_id, task.task_id)
+        self.assertTrue(
+            _wait_for(lambda: reopened.get_task(task.task_id).status == "completed")
+        )
+
+    def test_retry_unknown_task_raises_404(self):
+        manager = self._manager(lambda *a: None)
+        with self.assertRaises(WorkerError) as raised:
+            manager.retry_task("task-404")
+        self.assertEqual(raised.exception.status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

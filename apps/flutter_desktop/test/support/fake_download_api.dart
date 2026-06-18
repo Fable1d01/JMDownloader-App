@@ -6,6 +6,8 @@ import 'package:flutter_desktop/features/download/download_controller.dart';
 class FakeDownloadApi implements DownloadApi {
   final List<({String albumId, List<String> photoIds})> created = [];
   final List<String> cancelled = [];
+  final List<String> retried = [];
+  List<DownloadTask> history = const [];
 
   DownloadTask _task(String albumId, List<String> photoIds, String status) {
     return DownloadTask(
@@ -31,8 +33,19 @@ class FakeDownloadApi implements DownloadApi {
   }
 
   @override
+  Future<List<DownloadTask>> listDownloads() async {
+    return history;
+  }
+
+  @override
   Future<DownloadTask> cancelDownload(String taskId) async {
     cancelled.add(taskId);
     return _task('123', const [], 'cancelled');
+  }
+
+  @override
+  Future<DownloadTask> retryDownload(String taskId) async {
+    retried.add(taskId);
+    return _task('123', const [], 'queued');
   }
 }

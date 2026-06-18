@@ -35,6 +35,18 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
             ))
             return
 
+        if path == "/downloads":
+            self._guard(lambda: self._send_json(
+                200,
+                {
+                    "tasks": [
+                        task.to_dict()
+                        for task in self.server.download_manager.list_tasks()
+                    ]
+                },
+            ))
+            return
+
         if path.startswith("/downloads/"):
             task_id = unquote(path.removeprefix("/downloads/"))
             self._guard(lambda: self._send_json(
@@ -68,6 +80,13 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
             task_id = unquote(path[len("/downloads/"):-len("/cancel")])
             self._guard(lambda: self._send_json(
                 200, self.server.download_manager.cancel_task(task_id).to_dict()
+            ))
+            return
+
+        if path.startswith("/downloads/") and path.endswith("/retry"):
+            task_id = unquote(path[len("/downloads/"):-len("/retry")])
+            self._guard(lambda: self._send_json(
+                200, self.server.download_manager.retry_task(task_id).to_dict()
             ))
             return
 

@@ -7,7 +7,9 @@ import '../album_detail/models.dart';
 abstract class DownloadApi {
   Future<DownloadTask> createDownload(String albumId, List<String> photoIds);
   Future<DownloadTask> getDownload(String taskId);
+  Future<List<DownloadTask>> listDownloads();
   Future<DownloadTask> cancelDownload(String taskId);
+  Future<DownloadTask> retryDownload(String taskId);
 }
 
 /// Owns the list of download tasks and polls the worker for progress until
@@ -27,6 +29,26 @@ class DownloadController extends ChangeNotifier {
 
   List<DownloadTask> get tasks => List.unmodifiable(_tasks);
 
+  /// Loads persisted task history from the worker and resumes polling any
+  /// tasks that are still active. Call once after the worker is ready.
+  Future<void> loadHistory() async {
+    try {
+      final tasks = await _api.listDownloads();
+      _tasks
+        ..clear()
+        ..addAll(tasks);
+      for (final task in tasks) {
+        if (!task.isTerminal) {
+          _startPolling(task.taskId);
+        }
+      }
+      notifyListeners();
+    } catch (error) {
+      lastError = error.toString();
+      notifyListeners();
+    }
+  }
+
   Future<void> startDownload(String albumId, {List<String> photoIds = const []}) async {
     lastError = '';
     try {
@@ -45,6 +67,19 @@ class DownloadController extends ChangeNotifier {
   Future<void> cancel(String taskId) async {
     try {
       _replace(await _api.cancelDownload(taskId));
+    } catch (error) {
+      lastError = error.toString();
+      notifyListeners();
+    }
+  }
+
+  Future<void> retry(String taskId) async {
+    try {
+      final task = await _api.retryDownload(taskId);
+      _replace(task);
+      if (!task.isTerminal) {
+        _startPolling(task.taskId);
+      }
     } catch (error) {
       lastError = error.toString();
       notifyListeners();

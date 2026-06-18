@@ -42,7 +42,6 @@ class _TaskTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final running = !task.isTerminal;
     final label = task.title.isEmpty ? 'JM${task.albumId}' : task.title;
     final scope = task.photoIds.isEmpty ? '（全本）' : '（${task.photoIds.length} 章）';
     return ListTile(
@@ -61,13 +60,24 @@ class _TaskTile extends StatelessWidget {
             ),
         ],
       ),
-      trailing: running
-          ? TextButton(
-              onPressed: () => controller.cancel(task.taskId),
-              child: const Text('取消'),
-            )
-          : null,
+      trailing: _buildAction(),
     );
+  }
+
+  Widget? _buildAction() {
+    if (!task.isTerminal) {
+      return TextButton(
+        onPressed: () => controller.cancel(task.taskId),
+        child: const Text('取消'),
+      );
+    }
+    if (task.status == 'failed' || task.status == 'cancelled') {
+      return TextButton(
+        onPressed: () => controller.retry(task.taskId),
+        child: const Text('重试'),
+      );
+    }
+    return null;
   }
 
   String _statusLabel(DownloadTask task) {

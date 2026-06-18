@@ -54,6 +54,16 @@ class _TaskState:
             self.status = "running"
             self.started_at = time.time()
 
+    def reset_for_retry(self) -> None:
+        with self.lock:
+            self.status = "queued"
+            self.downloaded = 0
+            self.total = 0
+            self.error = ""
+            self.started_at = None
+            self.finished_at = None
+            self.cancel_event = threading.Event()
+
     def snapshot(self) -> DownloadTaskResponse:
         with self.lock:
             return DownloadTaskResponse(
@@ -190,14 +200,17 @@ class DownloadManager:
 
         self._persist(task)
 
+        self._start_thread(task)
+        return task.snapshot()
+
+    def _start_thread(self, task: _TaskState) -> None:
         spec = DownloadSpec(
-            album_id=album_id,
-            photo_ids=normalized_photos,
-            download_dir=self._download_dir,
+            album_id=task.album_id,
+            photo_ids=list(task.photo_ids),
+            download_dir=task.output_dir,
         )
         thread = threading.Thread(target=self._run, args=(task, spec), daemon=True)
         thread.start()
-        return task.snapshot()
 
     def _run(self, task: _TaskState, spec: DownloadSpec) -> None:
         task.mark_running()
@@ -248,6 +261,40 @@ class DownloadManager:
     def cancel_task(self, task_id: str) -> DownloadTaskResponse:
         task = self._require_task(task_id)
         task.cancel_event.set()
+        return task.snapshot()
+
+    def retry_task(self, task_id: str) -> DownloadTaskResponse:
+        # Reuse the same task id: a retry re-runs the original request, and
+        # jmcomic skips already-downloaded images, so this resumes in place.
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is None:
+                stored = self._store.get(task_id) if self._store is not None else None
+                if stored is None:
+                    raise self._not_found(task_id)
+                task = _TaskState(
+                    stored.task_id,
+                    stored.album_id,
+                    stored.photo_ids,
+                    stored.output_dir or self._download_dir,
+                )
+                task.title = stored.title
+                task.status = stored.status
+                self._tasks[task_id] = task
+
+        with task.lock:
+            if task.status not in ("failed", "cancelled"):
+                raise WorkerError(
+                    code="task_not_retryable",
+                    message="只有失败或已取消的任务可以重试。",
+                    detail=f"{task_id} 当前状态为 {task.status}",
+                    retryable=False,
+                    status_code=409,
+                )
+
+        task.reset_for_retry()
+        self._persist(task)
+        self._start_thread(task)
         return task.snapshot()
 
     def _require_task(self, task_id: str) -> _TaskState:

@@ -29,6 +29,7 @@ class FakeDownloadManager:
     def __init__(self):
         self.created = None
         self.cancelled = None
+        self.retried = None
 
     def _task(self, status):
         return DownloadTaskResponse(
@@ -48,9 +49,16 @@ class FakeDownloadManager:
     def get_task(self, task_id):
         return self._task("running")
 
+    def list_tasks(self):
+        return [self._task("running"), self._task("completed")]
+
     def cancel_task(self, task_id):
         self.cancelled = task_id
         return self._task("cancelled")
+
+    def retry_task(self, task_id):
+        self.retried = task_id
+        return self._task("queued")
 
 
 class HttpAppTest(unittest.TestCase):
@@ -114,12 +122,26 @@ class HttpAppTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["task_id"], "task-1")
 
+    def test_list_downloads(self):
+        status, body = self.get_json("/downloads")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(len(body["tasks"]), 2)
+        self.assertEqual(body["tasks"][0]["task_id"], "task-1")
+
     def test_cancel_download(self):
         status, body = self.post_json("/downloads/task-1/cancel", {})
 
         self.assertEqual(status, 200)
         self.assertEqual(body["status"], "cancelled")
         self.assertEqual(self.manager.cancelled, "task-1")
+
+    def test_retry_download(self):
+        status, body = self.post_json("/downloads/task-1/retry", {})
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["status"], "queued")
+        self.assertEqual(self.manager.retried, "task-1")
 
     def test_invalid_download_body(self):
         request = Request(

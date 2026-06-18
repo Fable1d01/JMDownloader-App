@@ -83,10 +83,34 @@ class _JmHelperBootstrapState extends State<JmHelperBootstrap> {
   }
 }
 
-class JmHelperApp extends StatelessWidget {
+class JmHelperApp extends StatefulWidget {
   const JmHelperApp({super.key, required this.apiClient});
 
   final WorkerApiClient apiClient;
+
+  @override
+  State<JmHelperApp> createState() => _JmHelperAppState();
+}
+
+class _JmHelperAppState extends State<JmHelperApp> {
+  late final AlbumDetailController _albumDetailController;
+  late final DownloadController _downloadController;
+
+  @override
+  void initState() {
+    super.initState();
+    _albumDetailController = AlbumDetailController(api: widget.apiClient);
+    _downloadController = DownloadController(api: widget.apiClient);
+    // Populate the queue with persisted history and resume active tasks.
+    _downloadController.loadHistory();
+  }
+
+  @override
+  void dispose() {
+    _albumDetailController.dispose();
+    _downloadController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,8 +121,8 @@ class JmHelperApp extends StatelessWidget {
         useMaterial3: true,
       ),
       home: AppShell(
-        albumDetailController: AlbumDetailController(api: apiClient),
-        downloadController: DownloadController(api: apiClient),
+        albumDetailController: _albumDetailController,
+        downloadController: _downloadController,
       ),
     );
   }

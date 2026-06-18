@@ -40,9 +40,26 @@ class WorkerApiClient implements AlbumApi, DownloadApi {
   }
 
   @override
+  Future<List<DownloadTask>> listDownloads() async {
+    final json = await _getJson('/downloads');
+    final tasks = json['tasks'] as List<Object?>? ?? const [];
+    return tasks
+        .cast<Map<String, Object?>>()
+        .map(DownloadTask.fromJson)
+        .toList(growable: false);
+  }
+
+  @override
   Future<DownloadTask> cancelDownload(String taskId) async {
     return DownloadTask.fromJson(
       await _sendJson('POST', '/downloads/$taskId/cancel', const {}),
+    );
+  }
+
+  @override
+  Future<DownloadTask> retryDownload(String taskId) async {
+    return DownloadTask.fromJson(
+      await _sendJson('POST', '/downloads/$taskId/retry', const {}),
     );
   }
 
