@@ -29,6 +29,7 @@ class DownloadTask {
     required this.error,
     this.title = '',
     this.outputDir = '',
+    this.outputFormat = 'images',
     this.startedAt,
     this.finishedAt,
   });
@@ -42,6 +43,7 @@ class DownloadTask {
   final String error;
   final String title;
   final String outputDir;
+  final String outputFormat;
   final double? startedAt;
   final double? finishedAt;
 
@@ -61,6 +63,7 @@ class DownloadTask {
       error: json['error'] as String? ?? '',
       title: json['title'] as String? ?? '',
       outputDir: json['output_dir'] as String? ?? '',
+      outputFormat: json['output_format'] as String? ?? 'images',
       startedAt: (json['started_at'] as num?)?.toDouble(),
       finishedAt: (json['finished_at'] as num?)?.toDouble(),
     );

@@ -43,6 +43,7 @@ class DownloadTaskResponse:
     error: str
     title: str = ""
     output_dir: str = ""
+    output_format: str = "images"
     started_at: float | None = None
     finished_at: float | None = None
 

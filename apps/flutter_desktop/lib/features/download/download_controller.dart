@@ -5,7 +5,11 @@ import 'package:flutter/foundation.dart';
 import '../album_detail/models.dart';
 
 abstract class DownloadApi {
-  Future<DownloadTask> createDownload(String albumId, List<String> photoIds);
+  Future<DownloadTask> createDownload(
+    String albumId,
+    List<String> photoIds, {
+    String output,
+  });
   Future<DownloadTask> getDownload(String taskId);
   Future<List<DownloadTask>> listDownloads();
   Future<DownloadTask> cancelDownload(String taskId);
@@ -49,10 +53,14 @@ class DownloadController extends ChangeNotifier {
     }
   }
 
-  Future<void> startDownload(String albumId, {List<String> photoIds = const []}) async {
+  Future<void> startDownload(
+    String albumId, {
+    List<String> photoIds = const [],
+    String output = 'images',
+  }) async {
     lastError = '';
     try {
-      final task = await _api.createDownload(albumId, photoIds);
+      final task = await _api.createDownload(albumId, photoIds, output: output);
       _tasks.insert(0, task);
       notifyListeners();
       if (!task.isTerminal) {

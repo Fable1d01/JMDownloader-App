@@ -26,10 +26,15 @@ class WorkerApiClient implements AlbumApi, DownloadApi {
   }
 
   @override
-  Future<DownloadTask> createDownload(String albumId, List<String> photoIds) async {
+  Future<DownloadTask> createDownload(
+    String albumId,
+    List<String> photoIds, {
+    String output = 'images',
+  }) async {
     final json = await _sendJson('POST', '/downloads', {
       'album_id': albumId,
       'photo_ids': photoIds,
+      'output': output,
     });
     return DownloadTask.fromJson(json);
   }

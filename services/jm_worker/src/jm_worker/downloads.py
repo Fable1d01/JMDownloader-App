@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -13,6 +14,11 @@ from jm_worker.services import normalize_album_id
 
 DEFAULT_DOWNLOAD_DIR = os.path.abspath("downloads")
 
+# Output formats the worker knows how to produce. "images" is the plain
+# directory of downloaded images; the others map to jmcomic plugins.
+OUTPUT_FORMATS = ("images", "pdf", "zip")
+DEFAULT_OUTPUT_FORMAT = "images"
+
 
 class DownloadCancelled(Exception):
     """Raised inside jmcomic hooks to abort an in-progress download."""
@@ -23,6 +29,7 @@ class DownloadSpec:
     album_id: str
     photo_ids: list[str]
     download_dir: str
+    output_format: str = DEFAULT_OUTPUT_FORMAT
 
 
 class _TaskState:
@@ -34,11 +41,13 @@ class _TaskState:
         album_id: str,
         photo_ids: Sequence[str],
         output_dir: str,
+        output_format: str = DEFAULT_OUTPUT_FORMAT,
     ) -> None:
         self.task_id = task_id
         self.album_id = album_id
         self.photo_ids = list(photo_ids)
         self.output_dir = output_dir
+        self.output_format = output_format
         self.status = "queued"
         self.title = ""
         self.downloaded = 0
@@ -76,6 +85,7 @@ class _TaskState:
                 error=self.error,
                 title=self.title,
                 output_dir=self.output_dir,
+                output_format=self.output_format,
                 started_at=self.started_at,
                 finished_at=self.finished_at,
             )
@@ -137,6 +147,21 @@ def _build_progress_downloader(sink: ProgressSink, cancel_event: threading.Event
     return _ProgressDownloader
 
 
+def _apply_output_format(option, output_format: str, by_photo: bool) -> None:
+    """Attach the jmcomic plugin that produces the requested output format.
+
+    "images" leaves the plain image directory untouched; "pdf"/"zip" register
+    the corresponding plugin on the hook group that matches the download scope.
+    """
+    plugin_key = {"pdf": "img2pdf", "zip": "zip"}.get(output_format)
+    if plugin_key is None:
+        return
+    group = "after_photo" if by_photo else "after_album"
+    existing = list(option.plugins.get(group, []))
+    existing.append({"plugin": plugin_key})
+    option.plugins[group] = existing
+
+
 def _default_download_runner(spec: DownloadSpec, sink: ProgressSink, cancel_event: threading.Event) -> None:
     import jmcomic
 
@@ -144,6 +169,7 @@ def _default_download_runner(spec: DownloadSpec, sink: ProgressSink, cancel_even
     option.dir_rule.base_dir = spec.download_dir
 
     by_photo = bool(spec.photo_ids)
+    _apply_output_format(option, spec.output_format, by_photo)
     downloader_cls = _build_progress_downloader(sink, cancel_event, by_photo)
 
     if by_photo:
@@ -185,17 +211,31 @@ class DownloadManager:
         return highest
 
     def _persist(self, task: _TaskState) -> None:
-        if self._store is not None:
+        if self._store is None:
+            return
+        try:
             self._store.save(task.snapshot())
+        except sqlite3.Error:
+            # A store closing during worker shutdown must not crash a
+            # late-finishing download thread.
+            pass
 
-    def create_download(self, raw_album_id: str, photo_ids: Sequence[str] | None = None) -> DownloadTaskResponse:
+    def create_download(
+        self,
+        raw_album_id: str,
+        photo_ids: Sequence[str] | None = None,
+        output_format: str = DEFAULT_OUTPUT_FORMAT,
+    ) -> DownloadTaskResponse:
         album_id = normalize_album_id(raw_album_id)
         normalized_photos = [normalize_album_id(pid) for pid in (photo_ids or [])]
+        output_format = self._validate_output_format(output_format)
 
         with self._lock:
             self._counter += 1
             task_id = f"task-{self._counter}"
-            task = _TaskState(task_id, album_id, normalized_photos, self._download_dir)
+            task = _TaskState(
+                task_id, album_id, normalized_photos, self._download_dir, output_format
+            )
             self._tasks[task_id] = task
 
         self._persist(task)
@@ -203,11 +243,25 @@ class DownloadManager:
         self._start_thread(task)
         return task.snapshot()
 
+    @staticmethod
+    def _validate_output_format(output_format: str) -> str:
+        value = (output_format or DEFAULT_OUTPUT_FORMAT).strip().lower()
+        if value not in OUTPUT_FORMATS:
+            raise WorkerError(
+                code="invalid_output_format",
+                message="不支持的输出格式。",
+                detail=f"{output_format}（支持：{', '.join(OUTPUT_FORMATS)}）",
+                retryable=False,
+                status_code=400,
+            )
+        return value
+
     def _start_thread(self, task: _TaskState) -> None:
         spec = DownloadSpec(
             album_id=task.album_id,
             photo_ids=list(task.photo_ids),
             download_dir=task.output_dir,
+            output_format=task.output_format,
         )
         thread = threading.Thread(target=self._run, args=(task, spec), daemon=True)
         thread.start()
@@ -277,6 +331,7 @@ class DownloadManager:
                     stored.album_id,
                     stored.photo_ids,
                     stored.output_dir or self._download_dir,
+                    stored.output_format or DEFAULT_OUTPUT_FORMAT,
                 )
                 task.title = stored.title
                 task.status = stored.status

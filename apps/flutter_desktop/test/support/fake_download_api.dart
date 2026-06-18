@@ -4,7 +4,7 @@ import 'package:flutter_desktop/features/download/download_controller.dart';
 /// Minimal [DownloadApi] for widget tests: records calls and returns a
 /// terminal task so the controller never starts a polling timer.
 class FakeDownloadApi implements DownloadApi {
-  final List<({String albumId, List<String> photoIds})> created = [];
+  final List<({String albumId, List<String> photoIds, String output})> created = [];
   final List<String> cancelled = [];
   final List<String> retried = [];
   List<DownloadTask> history = const [];
@@ -22,8 +22,12 @@ class FakeDownloadApi implements DownloadApi {
   }
 
   @override
-  Future<DownloadTask> createDownload(String albumId, List<String> photoIds) async {
-    created.add((albumId: albumId, photoIds: photoIds));
+  Future<DownloadTask> createDownload(
+    String albumId,
+    List<String> photoIds, {
+    String output = 'images',
+  }) async {
+    created.add((albumId: albumId, photoIds: photoIds, output: output));
     return _task(albumId, photoIds, 'completed');
   }
 

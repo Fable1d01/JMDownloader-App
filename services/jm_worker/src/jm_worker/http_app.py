@@ -72,6 +72,7 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
                 self.server.download_manager.create_download(
                     body.get("album_id", ""),
                     body.get("photo_ids") or [],
+                    body.get("output") or "images",
                 ).to_dict(),
             ))
             return

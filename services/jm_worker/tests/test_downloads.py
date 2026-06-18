@@ -4,7 +4,13 @@ import threading
 import time
 import unittest
 
-from jm_worker.downloads import DownloadCancelled, DownloadManager, _TaskState
+from jm_worker.downloads import (
+    DEFAULT_OUTPUT_FORMAT,
+    DownloadCancelled,
+    DownloadManager,
+    _TaskState,
+    _apply_output_format,
+)
 from jm_worker.errors import WorkerError
 from jm_worker.task_store import TaskStore
 
@@ -128,6 +134,63 @@ class DownloadManagerTest(unittest.TestCase):
             manager.get_task("task-404")
 
         self.assertEqual(raised.exception.status_code, 404)
+
+
+class _FakeOption:
+    """Stands in for JmOption.plugins for output-format mapping tests."""
+
+    def __init__(self):
+        self.plugins = {}
+
+
+class OutputFormatTest(unittest.TestCase):
+    def test_images_adds_no_plugin(self):
+        option = _FakeOption()
+        _apply_output_format(option, "images", by_photo=False)
+        self.assertEqual(option.plugins, {})
+
+    def test_pdf_registers_img2pdf_on_after_album(self):
+        option = _FakeOption()
+        _apply_output_format(option, "pdf", by_photo=False)
+        self.assertEqual(option.plugins["after_album"], [{"plugin": "img2pdf"}])
+
+    def test_zip_registers_zip_on_after_photo_for_photo_scope(self):
+        option = _FakeOption()
+        _apply_output_format(option, "zip", by_photo=True)
+        self.assertEqual(option.plugins["after_photo"], [{"plugin": "zip"}])
+
+    def test_apply_appends_to_existing_plugins(self):
+        option = _FakeOption()
+        option.plugins["after_album"] = [{"plugin": "other"}]
+        _apply_output_format(option, "pdf", by_photo=False)
+        self.assertEqual(
+            option.plugins["after_album"],
+            [{"plugin": "other"}, {"plugin": "img2pdf"}],
+        )
+
+    def test_create_download_carries_output_format(self):
+        captured = {}
+
+        def runner(spec, sink, cancel_event):
+            captured["format"] = spec.output_format
+
+        manager = DownloadManager(runner=runner)
+        task = manager.create_download("123", output_format="pdf")
+
+        self.assertEqual(task.output_format, "pdf")
+        self.assertTrue(_wait_for(lambda: captured.get("format") == "pdf"))
+
+    def test_create_download_defaults_to_images(self):
+        manager = DownloadManager(runner=lambda *a: None)
+        task = manager.create_download("123")
+        self.assertEqual(task.output_format, DEFAULT_OUTPUT_FORMAT)
+
+    def test_invalid_output_format_rejected(self):
+        manager = DownloadManager(runner=lambda *a: None)
+        with self.assertRaises(WorkerError) as raised:
+            manager.create_download("123", output_format="cbz")
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.code, "invalid_output_format")
 
 
 class DownloadManagerPersistenceTest(unittest.TestCase):

@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS download_tasks (
     error       TEXT NOT NULL,
     title       TEXT NOT NULL,
     output_dir  TEXT NOT NULL,
+    output_format TEXT NOT NULL DEFAULT 'images',
     started_at  REAL,
     finished_at REAL
 )
@@ -33,6 +34,7 @@ _COLUMNS = (
     "error",
     "title",
     "output_dir",
+    "output_format",
     "started_at",
     "finished_at",
 )
@@ -49,6 +51,7 @@ def _row_to_response(row: sqlite3.Row) -> DownloadTaskResponse:
         error=row["error"],
         title=row["title"],
         output_dir=row["output_dir"],
+        output_format=row["output_format"],
         started_at=row["started_at"],
         finished_at=row["finished_at"],
     )
@@ -80,6 +83,7 @@ class TaskStore:
             "error": task.error,
             "title": task.title,
             "output_dir": task.output_dir,
+            "output_format": task.output_format,
             "started_at": task.started_at,
             "finished_at": task.finished_at,
         }

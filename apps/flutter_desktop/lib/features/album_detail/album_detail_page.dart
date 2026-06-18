@@ -21,6 +21,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   final TextEditingController _textController = TextEditingController();
   final Set<String> _selected = {};
   String _selectionAlbumId = '';
+  String _outputFormat = 'images';
 
   @override
   void initState() {
@@ -60,7 +61,11 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     if (album == null) {
       return;
     }
-    await widget.downloadController.startDownload(album.albumId, photoIds: photoIds);
+    await widget.downloadController.startDownload(
+      album.albumId,
+      photoIds: photoIds,
+      output: _outputFormat,
+    );
     if (!mounted) {
       return;
     }
@@ -133,6 +138,20 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                       : () => _download(photoIds: _selected.toList()),
                   icon: const Icon(Icons.download_for_offline_outlined),
                   label: Text('下载选中 (${_selected.length})'),
+                ),
+                const SizedBox(width: 12),
+                DropdownButton<String>(
+                  value: _outputFormat,
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => _outputFormat = value);
+                    }
+                  },
+                  items: const [
+                    DropdownMenuItem(value: 'images', child: Text('图片')),
+                    DropdownMenuItem(value: 'pdf', child: Text('PDF')),
+                    DropdownMenuItem(value: 'zip', child: Text('ZIP')),
+                  ],
                 ),
               ],
             ),
