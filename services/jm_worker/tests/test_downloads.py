@@ -1,9 +1,12 @@
+import os
+import tempfile
 import threading
 import time
 import unittest
 
 from jm_worker.downloads import DownloadCancelled, DownloadManager, _TaskState
 from jm_worker.errors import WorkerError
+from jm_worker.task_store import TaskStore
 
 
 def _wait_for(predicate, timeout=2.0):
@@ -125,6 +128,68 @@ class DownloadManagerTest(unittest.TestCase):
             manager.get_task("task-404")
 
         self.assertEqual(raised.exception.status_code, 404)
+
+
+class DownloadManagerPersistenceTest(unittest.TestCase):
+    def setUp(self):
+        fd, self.db_path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        self._stores = []
+
+    def tearDown(self):
+        for store in self._stores:
+            store.close()
+        os.remove(self.db_path)
+
+    def _store(self):
+        store = TaskStore(self.db_path)
+        self._stores.append(store)
+        return store
+
+    def _manager(self, runner):
+        return DownloadManager(runner=runner, store=self._store())
+
+    def test_completed_task_persists(self):
+        def runner(spec, sink, cancel_event):
+            sink.set_title("持久本子")
+            sink.add_total(2)
+            sink.image_done()
+            sink.image_done()
+
+        manager = self._manager(runner)
+        task = manager.create_download("123")
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(task.task_id).status == "completed")
+        )
+
+        # Reopen with a fresh manager (simulates a worker restart).
+        reopened = DownloadManager(runner=runner, store=self._store())
+        restored = reopened.get_task(task.task_id)
+        self.assertEqual(restored.status, "completed")
+        self.assertEqual(restored.title, "持久本子")
+        self.assertEqual(restored.downloaded, 2)
+
+    def test_list_tasks_newest_first_after_restart(self):
+        manager = self._manager(lambda *a: None)
+        first = manager.create_download("111")
+        second = manager.create_download("222")
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(second.task_id).status == "completed")
+        )
+
+        reopened = DownloadManager(runner=lambda *a: None, store=self._store())
+        listed = [t.task_id for t in reopened.list_tasks()]
+        self.assertEqual(listed, [second.task_id, first.task_id])
+
+    def test_counter_continues_after_restart(self):
+        manager = self._manager(lambda *a: None)
+        manager.create_download("111")
+        manager.create_download("222")
+
+        reopened = DownloadManager(runner=lambda *a: None, store=self._store())
+        third = reopened.create_download("333")
+        # Must not collide with task-1 / task-2 from before the restart.
+        self.assertEqual(third.task_id, "task-3")
 
 
 if __name__ == "__main__":

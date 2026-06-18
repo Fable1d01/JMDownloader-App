@@ -149,12 +149,34 @@ DownloadRunner = Callable[[DownloadSpec, ProgressSink, threading.Event], None]
 
 
 class DownloadManager:
-    def __init__(self, download_dir: str | None = None, runner: DownloadRunner | None = None) -> None:
+    def __init__(
+        self,
+        download_dir: str | None = None,
+        runner: DownloadRunner | None = None,
+        store=None,
+    ) -> None:
         self._download_dir = os.path.abspath(download_dir or DEFAULT_DOWNLOAD_DIR)
         self._runner = runner or _default_download_runner
+        self._store = store
         self._tasks: dict[str, _TaskState] = {}
         self._lock = threading.Lock()
-        self._counter = 0
+        self._counter = self._initial_counter()
+
+    def _initial_counter(self) -> int:
+        # Continue task numbering past anything already persisted so restarts
+        # never reuse a task id.
+        if self._store is None:
+            return 0
+        highest = 0
+        for task in self._store.list_tasks():
+            suffix = task.task_id.rsplit("-", 1)[-1]
+            if suffix.isdigit():
+                highest = max(highest, int(suffix))
+        return highest
+
+    def _persist(self, task: _TaskState) -> None:
+        if self._store is not None:
+            self._store.save(task.snapshot())
 
     def create_download(self, raw_album_id: str, photo_ids: Sequence[str] | None = None) -> DownloadTaskResponse:
         album_id = normalize_album_id(raw_album_id)
@@ -165,6 +187,8 @@ class DownloadManager:
             task_id = f"task-{self._counter}"
             task = _TaskState(task_id, album_id, normalized_photos, self._download_dir)
             self._tasks[task_id] = task
+
+        self._persist(task)
 
         spec = DownloadSpec(
             album_id=album_id,
@@ -177,6 +201,7 @@ class DownloadManager:
 
     def _run(self, task: _TaskState, spec: DownloadSpec) -> None:
         task.mark_running()
+        self._persist(task)
         sink = ProgressSink(task)
         try:
             self._runner(spec, sink, task.cancel_event)
@@ -195,9 +220,30 @@ class DownloadManager:
             task.status = status
             task.error = error
             task.finished_at = time.time()
+        self._persist(task)
 
     def get_task(self, task_id: str) -> DownloadTaskResponse:
-        return self._require_task(task_id).snapshot()
+        with self._lock:
+            task = self._tasks.get(task_id)
+        if task is not None:
+            return task.snapshot()
+        if self._store is not None:
+            stored = self._store.get(task_id)
+            if stored is not None:
+                return stored
+        raise self._not_found(task_id)
+
+    def list_tasks(self) -> list[DownloadTaskResponse]:
+        # Store is the source of truth for ordering and history; overlay live
+        # in-memory snapshots so active tasks show fresh progress.
+        with self._lock:
+            live = {tid: state.snapshot() for tid, state in self._tasks.items()}
+        if self._store is None:
+            return list(live.values())
+        result = []
+        for stored in self._store.list_tasks():
+            result.append(live.get(stored.task_id, stored))
+        return result
 
     def cancel_task(self, task_id: str) -> DownloadTaskResponse:
         task = self._require_task(task_id)
@@ -208,11 +254,14 @@ class DownloadManager:
         with self._lock:
             task = self._tasks.get(task_id)
         if task is None:
-            raise WorkerError(
-                code="task_not_found",
-                message="下载任务不存在。",
-                detail=task_id,
-                retryable=False,
-                status_code=404,
-            )
+            raise self._not_found(task_id)
         return task
+
+    def _not_found(self, task_id: str) -> WorkerError:
+        return WorkerError(
+            code="task_not_found",
+            message="下载任务不存在。",
+            detail=task_id,
+            retryable=False,
+            status_code=404,
+        )

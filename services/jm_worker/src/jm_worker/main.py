@@ -7,9 +7,12 @@ import sys
 from jm_worker.downloads import DEFAULT_DOWNLOAD_DIR, DownloadManager
 from jm_worker.http_app import create_server
 from jm_worker.services import WorkerService
+from jm_worker.task_store import TaskStore
 
 
 HOST = "127.0.0.1"
+
+DEFAULT_DATA_DIR = os.path.abspath("data")
 
 
 def build_startup_message(port: int) -> str:
@@ -27,7 +30,10 @@ def build_startup_message(port: int) -> str:
 def main() -> int:
     service = WorkerService()
     download_dir = os.environ.get("JM_DOWNLOAD_DIR", DEFAULT_DOWNLOAD_DIR)
-    download_manager = DownloadManager(download_dir=download_dir)
+    data_dir = os.environ.get("JM_DATA_DIR", DEFAULT_DATA_DIR)
+    os.makedirs(data_dir, exist_ok=True)
+    store = TaskStore(os.path.join(data_dir, "tasks.db"))
+    download_manager = DownloadManager(download_dir=download_dir, store=store)
     server = create_server(HOST, 0, service, download_manager)
     _, port = server.server_address
     print(build_startup_message(port), flush=True)
@@ -37,6 +43,7 @@ def main() -> int:
         return 0
     finally:
         server.server_close()
+        store.close()
     return 0
 
 
