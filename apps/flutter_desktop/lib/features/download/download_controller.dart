@@ -1,0 +1,88 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../album_detail/models.dart';
+
+abstract class DownloadApi {
+  Future<DownloadTask> createDownload(String albumId, List<String> photoIds);
+  Future<DownloadTask> getDownload(String taskId);
+  Future<DownloadTask> cancelDownload(String taskId);
+}
+
+/// Owns the list of download tasks and polls the worker for progress until
+/// each task reaches a terminal state.
+class DownloadController extends ChangeNotifier {
+  DownloadController({
+    required DownloadApi api,
+    this.pollInterval = const Duration(seconds: 1),
+  }) : _api = api;
+
+  final DownloadApi _api;
+  final Duration pollInterval;
+
+  final List<DownloadTask> _tasks = [];
+  final Map<String, Timer> _pollers = {};
+  String lastError = '';
+
+  List<DownloadTask> get tasks => List.unmodifiable(_tasks);
+
+  Future<void> startDownload(String albumId, {List<String> photoIds = const []}) async {
+    lastError = '';
+    try {
+      final task = await _api.createDownload(albumId, photoIds);
+      _tasks.insert(0, task);
+      notifyListeners();
+      if (!task.isTerminal) {
+        _startPolling(task.taskId);
+      }
+    } catch (error) {
+      lastError = error.toString();
+      notifyListeners();
+    }
+  }
+
+  Future<void> cancel(String taskId) async {
+    try {
+      _replace(await _api.cancelDownload(taskId));
+    } catch (error) {
+      lastError = error.toString();
+      notifyListeners();
+    }
+  }
+
+  void _startPolling(String taskId) {
+    _pollers[taskId]?.cancel();
+    _pollers[taskId] = Timer.periodic(pollInterval, (timer) async {
+      try {
+        final updated = await _api.getDownload(taskId);
+        _replace(updated);
+        if (updated.isTerminal) {
+          timer.cancel();
+          _pollers.remove(taskId);
+        }
+      } catch (_) {
+        // Transient errors are tolerated; the next tick retries.
+      }
+    });
+  }
+
+  void _replace(DownloadTask task) {
+    final index = _tasks.indexWhere((t) => t.taskId == task.taskId);
+    if (index >= 0) {
+      _tasks[index] = task;
+    } else {
+      _tasks.insert(0, task);
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    for (final timer in _pollers.values) {
+      timer.cancel();
+    }
+    _pollers.clear();
+    super.dispose();
+  }
+}

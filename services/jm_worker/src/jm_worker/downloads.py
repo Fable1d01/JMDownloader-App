@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+import os
+import threading
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from jm_worker.errors import WorkerError
+from jm_worker.models import DownloadTaskResponse
+from jm_worker.services import normalize_album_id
+
+
+DEFAULT_DOWNLOAD_DIR = os.path.abspath("downloads")
+
+
+class DownloadCancelled(Exception):
+    """Raised inside jmcomic hooks to abort an in-progress download."""
+
+
+@dataclass(frozen=True)
+class DownloadSpec:
+    album_id: str
+    photo_ids: list[str]
+    download_dir: str
+
+
+class _TaskState:
+    """Mutable, thread-safe state for a single download task."""
+
+    def __init__(self, task_id: str, album_id: str, photo_ids: Sequence[str]) -> None:
+        self.task_id = task_id
+        self.album_id = album_id
+        self.photo_ids = list(photo_ids)
+        self.status = "running"
+        self.downloaded = 0
+        self.total = 0
+        self.error = ""
+        self.cancel_event = threading.Event()
+        self.lock = threading.Lock()
+
+    def snapshot(self) -> DownloadTaskResponse:
+        with self.lock:
+            return DownloadTaskResponse(
+                task_id=self.task_id,
+                album_id=self.album_id,
+                photo_ids=list(self.photo_ids),
+                status=self.status,
+                downloaded=self.downloaded,
+                total=self.total,
+                error=self.error,
+            )
+
+
+class ProgressSink:
+    """Hooks report progress here; the manager owns the counters."""
+
+    def __init__(self, task: _TaskState) -> None:
+        self._task = task
+
+    def add_total(self, count) -> None:
+        try:
+            delta = int(count)
+        except (TypeError, ValueError):
+            return
+        with self._task.lock:
+            self._task.total += delta
+
+    def image_done(self) -> None:
+        with self._task.lock:
+            self._task.downloaded += 1
+
+
+def _build_progress_downloader(sink: ProgressSink, cancel_event: threading.Event, by_photo: bool):
+    from jmcomic import JmDownloader
+
+    class _ProgressDownloader(JmDownloader):
+        def before_album(self, album):
+            super().before_album(album)
+            if not by_photo:
+                sink.add_total(getattr(album, "page_count", 0))
+
+        def before_photo(self, photo):
+            if cancel_event.is_set():
+                raise DownloadCancelled()
+            super().before_photo(photo)
+            if by_photo:
+                sink.add_total(len(photo))
+
+        def before_image(self, image, img_save_path):
+            if cancel_event.is_set():
+                raise DownloadCancelled()
+            super().before_image(image, img_save_path)
+
+        def after_image(self, image, img_save_path):
+            super().after_image(image, img_save_path)
+            sink.image_done()
+
+    return _ProgressDownloader
+
+
+def _default_download_runner(spec: DownloadSpec, sink: ProgressSink, cancel_event: threading.Event) -> None:
+    import jmcomic
+
+    option = jmcomic.JmOption.default()
+    option.dir_rule.base_dir = spec.download_dir
+
+    by_photo = bool(spec.photo_ids)
+    downloader_cls = _build_progress_downloader(sink, cancel_event, by_photo)
+
+    if by_photo:
+        for photo_id in spec.photo_ids:
+            if cancel_event.is_set():
+                raise DownloadCancelled()
+            jmcomic.download_photo(photo_id, option=option, downloader=downloader_cls)
+    else:
+        jmcomic.download_album(spec.album_id, option=option, downloader=downloader_cls)
+
+
+DownloadRunner = Callable[[DownloadSpec, ProgressSink, threading.Event], None]
+
+
+class DownloadManager:
+    def __init__(self, download_dir: str | None = None, runner: DownloadRunner | None = None) -> None:
+        self._download_dir = os.path.abspath(download_dir or DEFAULT_DOWNLOAD_DIR)
+        self._runner = runner or _default_download_runner
+        self._tasks: dict[str, _TaskState] = {}
+        self._lock = threading.Lock()
+        self._counter = 0
+
+    def create_download(self, raw_album_id: str, photo_ids: Sequence[str] | None = None) -> DownloadTaskResponse:
+        album_id = normalize_album_id(raw_album_id)
+        normalized_photos = [normalize_album_id(pid) for pid in (photo_ids or [])]
+
+        with self._lock:
+            self._counter += 1
+            task_id = f"task-{self._counter}"
+            task = _TaskState(task_id, album_id, normalized_photos)
+            self._tasks[task_id] = task
+
+        spec = DownloadSpec(
+            album_id=album_id,
+            photo_ids=normalized_photos,
+            download_dir=self._download_dir,
+        )
+        thread = threading.Thread(target=self._run, args=(task, spec), daemon=True)
+        thread.start()
+        return task.snapshot()
+
+    def _run(self, task: _TaskState, spec: DownloadSpec) -> None:
+        sink = ProgressSink(task)
+        try:
+            self._runner(spec, sink, task.cancel_event)
+        except DownloadCancelled:
+            self._finish(task, "cancelled")
+        except Exception as exc:  # noqa: BLE001 - surfaced to the client as task error
+            self._finish(task, "failed", str(exc))
+        else:
+            self._finish(task, "completed")
+
+    def _finish(self, task: _TaskState, status: str, error: str = "") -> None:
+        with task.lock:
+            # A cancel that arrives after a clean finish should not override success.
+            if status == "completed" and task.cancel_event.is_set():
+                status = "cancelled"
+            task.status = status
+            task.error = error
+
+    def get_task(self, task_id: str) -> DownloadTaskResponse:
+        return self._require_task(task_id).snapshot()
+
+    def cancel_task(self, task_id: str) -> DownloadTaskResponse:
+        task = self._require_task(task_id)
+        task.cancel_event.set()
+        return task.snapshot()
+
+    def _require_task(self, task_id: str) -> _TaskState:
+        with self._lock:
+            task = self._tasks.get(task_id)
+        if task is None:
+            raise WorkerError(
+                code="task_not_found",
+                message="下载任务不存在。",
+                detail=task_id,
+                retryable=False,
+                status_code=404,
+            )
+        return task

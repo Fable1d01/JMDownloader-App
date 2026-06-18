@@ -1,0 +1,138 @@
+import json
+import threading
+import unittest
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from jm_worker.http_app import create_server
+from jm_worker.models import AlbumDetailResponse, DownloadTaskResponse
+
+
+class FakeService:
+    def get_album_detail(self, album_id):
+        return AlbumDetailResponse(
+            album_id=album_id,
+            title="测试标题",
+            url=f"https://18comic.vip/album/{album_id}/",
+            cover_url=f"https://cdn-msp.18comic.vip/media/albums/{album_id}_3x4.jpg",
+            authors=[],
+            tags=[],
+            description="",
+            pub_date="",
+            update_date="",
+            page_count=1,
+            episodes=[],
+        )
+
+
+class FakeDownloadManager:
+    def __init__(self):
+        self.created = None
+        self.cancelled = None
+
+    def _task(self, status):
+        return DownloadTaskResponse(
+            task_id="task-1",
+            album_id="123",
+            photo_ids=[],
+            status=status,
+            downloaded=0,
+            total=10,
+            error="",
+        )
+
+    def create_download(self, raw_album_id, photo_ids=None):
+        self.created = (raw_album_id, list(photo_ids or []))
+        return self._task("running")
+
+    def get_task(self, task_id):
+        return self._task("running")
+
+    def cancel_task(self, task_id):
+        self.cancelled = task_id
+        return self._task("cancelled")
+
+
+class HttpAppTest(unittest.TestCase):
+    def setUp(self):
+        self.manager = FakeDownloadManager()
+        self.server = create_server("127.0.0.1", 0, FakeService(), self.manager)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        host, port = self.server.server_address
+        self.base_url = f"http://{host}:{port}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def get_json(self, path):
+        with urlopen(self.base_url + path, timeout=2) as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
+
+    def post_json(self, path, body):
+        request = Request(
+            self.base_url + path,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request, timeout=2) as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
+
+    def test_health(self):
+        status, body = self.get_json("/health")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["status"], "ok")
+
+    def test_album_detail(self):
+        status, body = self.get_json("/albums/123")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["album_id"], "123")
+        self.assertEqual(body["title"], "测试标题")
+
+    def test_not_found(self):
+        with self.assertRaises(HTTPError) as raised:
+            urlopen(self.base_url + "/missing", timeout=2)
+
+        self.assertEqual(raised.exception.code, 404)
+
+    def test_create_download(self):
+        status, body = self.post_json("/downloads", {"album_id": "JM123", "photo_ids": ["1"]})
+
+        self.assertEqual(status, 201)
+        self.assertEqual(body["task_id"], "task-1")
+        self.assertEqual(body["status"], "running")
+        self.assertEqual(self.manager.created, ("JM123", ["1"]))
+
+    def test_get_download(self):
+        status, body = self.get_json("/downloads/task-1")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["task_id"], "task-1")
+
+    def test_cancel_download(self):
+        status, body = self.post_json("/downloads/task-1/cancel", {})
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["status"], "cancelled")
+        self.assertEqual(self.manager.cancelled, "task-1")
+
+    def test_invalid_download_body(self):
+        request = Request(
+            self.base_url + "/downloads",
+            data=b"not-json",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as raised:
+            urlopen(request, timeout=2)
+
+        self.assertEqual(raised.exception.code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()
