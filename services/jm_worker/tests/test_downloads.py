@@ -2,7 +2,7 @@ import threading
 import time
 import unittest
 
-from jm_worker.downloads import DownloadCancelled, DownloadManager
+from jm_worker.downloads import DownloadCancelled, DownloadManager, _TaskState
 from jm_worker.errors import WorkerError
 
 
@@ -18,11 +18,12 @@ def _wait_for(predicate, timeout=2.0):
 class DownloadManagerTest(unittest.TestCase):
     def test_create_download_runs_and_reports_progress(self):
         def runner(spec, sink, cancel_event):
+            sink.set_title("测试本子")
             sink.add_total(3)
             for _ in range(3):
                 sink.image_done()
 
-        manager = DownloadManager(runner=runner)
+        manager = DownloadManager(download_dir="/tmp/jm-out", runner=runner)
         task = manager.create_download("JM123")
 
         self.assertEqual(task.album_id, "123")
@@ -33,6 +34,45 @@ class DownloadManagerTest(unittest.TestCase):
         self.assertEqual(done.downloaded, 3)
         self.assertEqual(done.total, 3)
         self.assertEqual(done.error, "")
+        self.assertEqual(done.title, "测试本子")
+        self.assertTrue(done.output_dir.endswith("jm-out"))
+        self.assertIsNotNone(done.started_at)
+        self.assertIsNotNone(done.finished_at)
+        self.assertGreaterEqual(done.finished_at, done.started_at)
+
+    def test_task_state_initial_status_is_queued(self):
+        task = _TaskState("task-1", "123", [], "/tmp/jm-out")
+        snapshot = task.snapshot()
+
+        self.assertEqual(snapshot.status, "queued")
+        self.assertIsNone(snapshot.started_at)
+        self.assertIsNone(snapshot.finished_at)
+        self.assertEqual(snapshot.output_dir, "/tmp/jm-out")
+
+        task.mark_running()
+        self.assertEqual(task.snapshot().status, "running")
+        self.assertIsNotNone(task.snapshot().started_at)
+
+    def test_task_starts_queued_then_runs(self):
+        release = threading.Event()
+        started = threading.Event()
+
+        def runner(spec, sink, cancel_event):
+            started.set()
+            release.wait(timeout=2)
+
+        manager = DownloadManager(runner=runner)
+        task = manager.create_download("123")
+
+        # Wait until the runner thread is in-flight, then it must report running.
+        self.assertTrue(started.wait(timeout=2))
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(task.task_id).status == "running")
+        )
+        release.set()
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(task.task_id).status == "completed")
+        )
 
     def test_failed_download_records_error(self):
         def runner(spec, sink, cancel_event):

@@ -41,6 +41,10 @@ class DownloadTaskResponse:
     downloaded: int
     total: int
     error: str
+    title: str = ""
+    output_dir: str = ""
+    started_at: float | None = None
+    finished_at: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

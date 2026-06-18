@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -27,16 +28,31 @@ class DownloadSpec:
 class _TaskState:
     """Mutable, thread-safe state for a single download task."""
 
-    def __init__(self, task_id: str, album_id: str, photo_ids: Sequence[str]) -> None:
+    def __init__(
+        self,
+        task_id: str,
+        album_id: str,
+        photo_ids: Sequence[str],
+        output_dir: str,
+    ) -> None:
         self.task_id = task_id
         self.album_id = album_id
         self.photo_ids = list(photo_ids)
-        self.status = "running"
+        self.output_dir = output_dir
+        self.status = "queued"
+        self.title = ""
         self.downloaded = 0
         self.total = 0
         self.error = ""
+        self.started_at: float | None = None
+        self.finished_at: float | None = None
         self.cancel_event = threading.Event()
         self.lock = threading.Lock()
+
+    def mark_running(self) -> None:
+        with self.lock:
+            self.status = "running"
+            self.started_at = time.time()
 
     def snapshot(self) -> DownloadTaskResponse:
         with self.lock:
@@ -48,6 +64,10 @@ class _TaskState:
                 downloaded=self.downloaded,
                 total=self.total,
                 error=self.error,
+                title=self.title,
+                output_dir=self.output_dir,
+                started_at=self.started_at,
+                finished_at=self.finished_at,
             )
 
 
@@ -56,6 +76,13 @@ class ProgressSink:
 
     def __init__(self, task: _TaskState) -> None:
         self._task = task
+
+    def set_title(self, title) -> None:
+        text = str(title or "").strip()
+        if not text:
+            return
+        with self._task.lock:
+            self._task.title = text
 
     def add_total(self, count) -> None:
         try:
@@ -76,6 +103,7 @@ def _build_progress_downloader(sink: ProgressSink, cancel_event: threading.Event
     class _ProgressDownloader(JmDownloader):
         def before_album(self, album):
             super().before_album(album)
+            sink.set_title(getattr(album, "name", ""))
             if not by_photo:
                 sink.add_total(getattr(album, "page_count", 0))
 
@@ -84,6 +112,7 @@ def _build_progress_downloader(sink: ProgressSink, cancel_event: threading.Event
                 raise DownloadCancelled()
             super().before_photo(photo)
             if by_photo:
+                sink.set_title(getattr(photo, "name", ""))
                 sink.add_total(len(photo))
 
         def before_image(self, image, img_save_path):
@@ -134,7 +163,7 @@ class DownloadManager:
         with self._lock:
             self._counter += 1
             task_id = f"task-{self._counter}"
-            task = _TaskState(task_id, album_id, normalized_photos)
+            task = _TaskState(task_id, album_id, normalized_photos, self._download_dir)
             self._tasks[task_id] = task
 
         spec = DownloadSpec(
@@ -147,6 +176,7 @@ class DownloadManager:
         return task.snapshot()
 
     def _run(self, task: _TaskState, spec: DownloadSpec) -> None:
+        task.mark_running()
         sink = ProgressSink(task)
         try:
             self._runner(spec, sink, task.cancel_event)
@@ -164,6 +194,7 @@ class DownloadManager:
                 status = "cancelled"
             task.status = status
             task.error = error
+            task.finished_at = time.time()
 
     def get_task(self, task_id: str) -> DownloadTaskResponse:
         return self._require_task(task_id).snapshot()

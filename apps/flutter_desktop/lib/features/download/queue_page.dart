@@ -43,9 +43,10 @@ class _TaskTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final running = !task.isTerminal;
+    final label = task.title.isEmpty ? 'JM${task.albumId}' : task.title;
+    final scope = task.photoIds.isEmpty ? '（全本）' : '（${task.photoIds.length} 章）';
     return ListTile(
-      title: Text('JM${task.albumId}'
-          '${task.photoIds.isEmpty ? '（全本）' : '（${task.photoIds.length} 章）'}'),
+      title: Text('$label$scope'),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -72,6 +73,8 @@ class _TaskTile extends StatelessWidget {
   String _statusLabel(DownloadTask task) {
     final progress = task.total > 0 ? '${task.downloaded}/${task.total}' : '准备中';
     switch (task.status) {
+      case 'queued':
+        return '排队中';
       case 'running':
         return '下载中 · $progress';
       case 'completed':
