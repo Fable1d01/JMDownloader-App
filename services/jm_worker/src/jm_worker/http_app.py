@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from jm_worker.errors import WorkerError
 
@@ -32,6 +32,18 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
             album_id = unquote(path.removeprefix("/albums/"))
             self._guard(lambda: self._send_json(
                 200, self.server.service.get_album_detail(album_id).to_dict()
+            ))
+            return
+
+        if path == "/search":
+            params = parse_qs(parsed.query)
+            query = params.get("query", [""])[0]
+            try:
+                page = int(params.get("page", ["1"])[0])
+            except (TypeError, ValueError):
+                page = 1
+            self._guard(lambda: self._send_json(
+                200, self.server.service.search(query, page).to_dict()
             ))
             return
 

@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from jm_worker.models import AlbumDetailResponse, EpisodeResponse
+from jm_worker.models import (
+    AlbumDetailResponse,
+    EpisodeResponse,
+    SearchResponse,
+    SearchResultItem,
+)
 
 
 def _string_list(value) -> list[str]:
@@ -54,4 +59,25 @@ def album_to_response(album) -> AlbumDetailResponse:
         update_date=_string_value(getattr(album, "update_date", "")),
         page_count=_int_value(getattr(album, "page_count", 0)),
         episodes=episodes,
+    )
+
+
+def search_page_to_response(page, query: str, page_number: int) -> SearchResponse:
+    # A JM id query redirects to a single album; jmcomic wraps it as a
+    # one-item page. Treat that uniformly as a normal result list.
+    results = [
+        SearchResultItem(
+            album_id=_string_value(album_id),
+            title=_string_value(ainfo.get("name", "")).strip(),
+            cover_url=_cover_url(_string_value(album_id)),
+            tags=_string_list(ainfo.get("tags", [])),
+        )
+        for album_id, ainfo in getattr(page, "content", [])
+    ]
+    return SearchResponse(
+        query=query,
+        page=page_number,
+        total=_int_value(getattr(page, "total", len(results))),
+        page_count=_int_value(getattr(page, "page_count", 1)),
+        results=results,
     )

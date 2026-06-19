@@ -33,6 +33,31 @@ class AlbumDetailResponse:
 
 
 @dataclass(frozen=True)
+class SearchResultItem:
+    album_id: str
+    title: str
+    cover_url: str
+    tags: list[str]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class SearchResponse:
+    query: str
+    page: int
+    total: int
+    page_count: int
+    results: list[SearchResultItem]
+
+    def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["results"] = [item.to_dict() for item in self.results]
+        return data
+
+
+@dataclass(frozen=True)
 class DownloadTaskResponse:
     task_id: str
     album_id: str

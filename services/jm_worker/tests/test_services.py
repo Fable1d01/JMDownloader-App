@@ -5,16 +5,32 @@ from jm_worker.services import WorkerService
 
 
 class FakeClient:
-    def __init__(self, album=None, exc=None):
+    def __init__(self, album=None, exc=None, search_page=None, search_exc=None):
         self.album = album
         self.exc = exc
+        self.search_page = search_page
+        self.search_exc = search_exc
         self.requested_album_id = None
+        self.searched = None
 
     def get_album_detail(self, album_id):
         self.requested_album_id = album_id
         if self.exc is not None:
             raise self.exc
         return self.album
+
+    def search_site(self, query, page=1):
+        self.searched = (query, page)
+        if self.search_exc is not None:
+            raise self.search_exc
+        return self.search_page
+
+
+class FakeSearchPage:
+    def __init__(self, content, total=0, page_count=1):
+        self.content = content
+        self.total = total
+        self.page_count = page_count
 
 
 class FakeAlbum:
@@ -60,6 +76,68 @@ class WorkerServiceTest(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 502)
         self.assertTrue(raised.exception.retryable)
         self.assertIn("network down", raised.exception.detail)
+
+
+class WorkerSearchTest(unittest.TestCase):
+    def test_search_maps_results(self):
+        page = FakeSearchPage(
+            content=[
+                ("123", {"name": "结果一", "tags": ["全彩", "无修正"]}),
+                ("456", {"name": "结果二"}),
+            ],
+            total=42,
+            page_count=3,
+        )
+        fake_client = FakeClient(search_page=page)
+        service = WorkerService(client_factory=lambda: fake_client)
+
+        response = service.search("关键词", page=2)
+
+        self.assertEqual(fake_client.searched, ("关键词", 2))
+        self.assertEqual(response.query, "关键词")
+        self.assertEqual(response.page, 2)
+        self.assertEqual(response.total, 42)
+        self.assertEqual(response.page_count, 3)
+        self.assertEqual(len(response.results), 2)
+        first = response.results[0]
+        self.assertEqual(first.album_id, "123")
+        self.assertEqual(first.title, "结果一")
+        self.assertEqual(first.tags, ["全彩", "无修正"])
+        self.assertIn("123", first.cover_url)
+        # Missing tags default to an empty list rather than raising.
+        self.assertEqual(response.results[1].tags, [])
+
+    def test_search_rejects_blank_query(self):
+        service = WorkerService(client_factory=lambda: FakeClient())
+
+        with self.assertRaises(WorkerError) as raised:
+            service.search("   ", page=1)
+
+        self.assertEqual(raised.exception.code, "invalid_search_query")
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertFalse(raised.exception.retryable)
+
+    def test_search_clamps_page_to_minimum(self):
+        page = FakeSearchPage(content=[], total=0, page_count=1)
+        fake_client = FakeClient(search_page=page)
+        service = WorkerService(client_factory=lambda: fake_client)
+
+        service.search("关键词", page=0)
+
+        self.assertEqual(fake_client.searched, ("关键词", 1))
+
+    def test_search_translates_request_failure(self):
+        service = WorkerService(
+            client_factory=lambda: FakeClient(search_exc=RuntimeError("boom"))
+        )
+
+        with self.assertRaises(WorkerError) as raised:
+            service.search("关键词", page=1)
+
+        self.assertEqual(raised.exception.code, "search_failed")
+        self.assertEqual(raised.exception.status_code, 502)
+        self.assertTrue(raised.exception.retryable)
+        self.assertIn("boom", raised.exception.detail)
 
 
 if __name__ == "__main__":
