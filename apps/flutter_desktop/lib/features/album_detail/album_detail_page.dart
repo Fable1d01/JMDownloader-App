@@ -8,10 +8,15 @@ class AlbumDetailPage extends StatefulWidget {
     super.key,
     required this.controller,
     required this.downloadController,
+    this.initialOutputFormat = 'images',
   });
 
   final AlbumDetailController controller;
   final DownloadController downloadController;
+
+  /// Output format the dropdown starts on, sourced from the saved default in
+  /// settings so a user's preferred format is preselected.
+  final String initialOutputFormat;
 
   @override
   State<AlbumDetailPage> createState() => _AlbumDetailPageState();
@@ -21,7 +26,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   final TextEditingController _textController = TextEditingController();
   final Set<String> _selected = {};
   String _selectionAlbumId = '';
-  String _outputFormat = 'images';
+  late String _outputFormat = widget.initialOutputFormat;
 
   @override
   void initState() {

@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import '../features/album_detail/album_detail_controller.dart';
 import '../features/album_detail/album_detail_page.dart';
 import '../features/download/download_controller.dart';
+import '../features/download/history_page.dart';
 import '../features/download/queue_page.dart';
 import '../features/search/search_controller.dart';
 import '../features/search/search_page.dart';
+import '../features/settings/settings_controller.dart';
+import '../features/settings/settings_page.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -13,11 +16,13 @@ class AppShell extends StatefulWidget {
     required this.albumDetailController,
     required this.downloadController,
     required this.searchController,
+    required this.settingsController,
   });
 
   final AlbumDetailController albumDetailController;
   final DownloadController downloadController;
   final SearchResultsController searchController;
+  final SettingsController settingsController;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -25,6 +30,22 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _selectedIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Rebuild when settings load so the ID Detail dropdown picks up the saved
+    // default format even if the user never opens the Settings page.
+    widget.settingsController.addListener(_onSettingsChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.settingsController.removeListener(_onSettingsChanged);
+    super.dispose();
+  }
+
+  void _onSettingsChanged() => setState(() {});
 
   /// Switches to the ID Detail page and loads the album. Used when a search
   /// result is tapped so the user lands on the familiar download view.
@@ -79,6 +100,9 @@ class _AppShellState extends State<AppShell> {
         return AlbumDetailPage(
           controller: widget.albumDetailController,
           downloadController: widget.downloadController,
+          initialOutputFormat:
+              widget.settingsController.settings?.defaultOutputFormat ??
+                  'images',
         );
       case 1:
         return SearchPage(
@@ -87,6 +111,10 @@ class _AppShellState extends State<AppShell> {
         );
       case 2:
         return QueuePage(controller: widget.downloadController);
+      case 3:
+        return HistoryPage(controller: widget.downloadController);
+      case 4:
+        return SettingsPage(controller: widget.settingsController);
       default:
         return const Center(child: Text('敬请期待'));
     }

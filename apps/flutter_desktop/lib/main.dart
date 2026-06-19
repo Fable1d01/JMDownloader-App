@@ -4,6 +4,7 @@ import 'app/app_shell.dart';
 import 'features/album_detail/album_detail_controller.dart';
 import 'features/download/download_controller.dart';
 import 'features/search/search_controller.dart';
+import 'features/settings/settings_controller.dart';
 import 'infrastructure/worker/worker_api_client.dart';
 import 'infrastructure/worker/worker_launch_config.dart';
 import 'infrastructure/worker/worker_process.dart';
@@ -95,6 +96,7 @@ class _JmHelperAppState extends State<JmHelperApp> {
   late final AlbumDetailController _albumDetailController;
   late final DownloadController _downloadController;
   late final SearchResultsController _searchController;
+  late final SettingsController _settingsController;
 
   @override
   void initState() {
@@ -102,8 +104,12 @@ class _JmHelperAppState extends State<JmHelperApp> {
     _albumDetailController = AlbumDetailController(api: widget.apiClient);
     _downloadController = DownloadController(api: widget.apiClient);
     _searchController = SearchResultsController(api: widget.apiClient);
+    _settingsController = SettingsController(api: widget.apiClient);
     // Populate the queue with persisted history and resume active tasks.
     _downloadController.loadHistory();
+    // Load settings up front so the saved default format is ready for the
+    // ID Detail dropdown before the user visits the Settings page.
+    _settingsController.load();
   }
 
   @override
@@ -111,6 +117,7 @@ class _JmHelperAppState extends State<JmHelperApp> {
     _albumDetailController.dispose();
     _downloadController.dispose();
     _searchController.dispose();
+    _settingsController.dispose();
     super.dispose();
   }
 
@@ -126,6 +133,7 @@ class _JmHelperAppState extends State<JmHelperApp> {
         albumDetailController: _albumDetailController,
         downloadController: _downloadController,
         searchController: _searchController,
+        settingsController: _settingsController,
       ),
     );
   }
