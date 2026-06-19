@@ -4,8 +4,13 @@ import 'dart:io';
 import '../../features/album_detail/album_detail_controller.dart';
 import '../../features/album_detail/models.dart';
 import '../../features/download/download_controller.dart';
+import '../../features/search/models.dart';
+import '../../features/search/search_controller.dart';
+import '../../features/settings/models.dart';
+import '../../features/settings/settings_controller.dart';
 
-class WorkerApiClient implements AlbumApi, DownloadApi {
+class WorkerApiClient
+    implements AlbumApi, DownloadApi, SearchApi, SettingsApi {
   WorkerApiClient({
     required this.baseUrl,
     HttpClient? httpClient,
@@ -66,6 +71,45 @@ class WorkerApiClient implements AlbumApi, DownloadApi {
     return DownloadTask.fromJson(
       await _sendJson('POST', '/downloads/$taskId/retry', const {}),
     );
+  }
+
+  @override
+  Future<void> deleteDownload(String taskId) async {
+    await _sendJson('DELETE', '/downloads/$taskId', const {});
+  }
+
+  @override
+  Future<List<String>> clearHistory() async {
+    final json = await _sendJson('DELETE', '/downloads', const {});
+    final removed = json['removed'] as List<Object?>? ?? const [];
+    return removed.cast<String>();
+  }
+
+  @override
+  Future<SearchResultPage> search(String query, {int page = 1}) async {
+    final encoded = Uri.encodeQueryComponent(query);
+    final json = await _getJson('/search?query=$encoded&page=$page');
+    return SearchResultPage.fromJson(json);
+  }
+
+  @override
+  Future<WorkerSettings> getSettings() async {
+    return WorkerSettings.fromJson(await _getJson('/settings'));
+  }
+
+  @override
+  Future<WorkerSettings> updateSettings({
+    String? downloadDir,
+    String? defaultOutputFormat,
+  }) async {
+    final body = <String, Object?>{};
+    if (downloadDir != null) {
+      body['download_dir'] = downloadDir;
+    }
+    if (defaultOutputFormat != null) {
+      body['default_output_format'] = defaultOutputFormat;
+    }
+    return WorkerSettings.fromJson(await _sendJson('PUT', '/settings', body));
   }
 
   Future<Map<String, Object?>> _getJson(String path) async {

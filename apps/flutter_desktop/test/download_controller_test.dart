@@ -37,4 +37,29 @@ void main() {
     expect(api.retried, ['task-1']);
     expect(controller.tasks.single.status, 'queued');
   });
+
+  test('deleteTask removes the task from the list', () async {
+    final api = FakeDownloadApi()
+      ..history = [_task('task-2', 'completed'), _task('task-1', 'failed')];
+    final controller = DownloadController(api: api);
+    await controller.loadHistory();
+
+    await controller.deleteTask('task-1');
+
+    expect(api.deleted, ['task-1']);
+    expect(controller.tasks.map((t) => t.taskId), ['task-2']);
+  });
+
+  test('clearHistory removes only the ids the worker reports', () async {
+    final api = FakeDownloadApi()
+      ..history = [_task('task-2', 'completed'), _task('task-1', 'failed')];
+    final controller = DownloadController(api: api);
+    await controller.loadHistory();
+
+    // FakeDownloadApi.clearHistory reports only task-1 was removed.
+    await controller.clearHistory();
+
+    expect(api.cleared, isTrue);
+    expect(controller.tasks.map((t) => t.taskId), ['task-2']);
+  });
 }

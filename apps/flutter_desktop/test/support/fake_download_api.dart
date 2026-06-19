@@ -7,6 +7,8 @@ class FakeDownloadApi implements DownloadApi {
   final List<({String albumId, List<String> photoIds, String output})> created = [];
   final List<String> cancelled = [];
   final List<String> retried = [];
+  final List<String> deleted = [];
+  bool cleared = false;
   List<DownloadTask> history = const [];
 
   DownloadTask _task(String albumId, List<String> photoIds, String status) {
@@ -51,5 +53,16 @@ class FakeDownloadApi implements DownloadApi {
   Future<DownloadTask> retryDownload(String taskId) async {
     retried.add(taskId);
     return _task('123', const [], 'queued');
+  }
+
+  @override
+  Future<void> deleteDownload(String taskId) async {
+    deleted.add(taskId);
+  }
+
+  @override
+  Future<List<String>> clearHistory() async {
+    cleared = true;
+    return const ['task-1'];
   }
 }

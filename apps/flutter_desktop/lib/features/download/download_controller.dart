@@ -14,6 +14,8 @@ abstract class DownloadApi {
   Future<List<DownloadTask>> listDownloads();
   Future<DownloadTask> cancelDownload(String taskId);
   Future<DownloadTask> retryDownload(String taskId);
+  Future<void> deleteDownload(String taskId);
+  Future<List<String>> clearHistory();
 }
 
 /// Owns the list of download tasks and polls the worker for progress until
@@ -88,6 +90,33 @@ class DownloadController extends ChangeNotifier {
       if (!task.isTerminal) {
         _startPolling(task.taskId);
       }
+    } catch (error) {
+      lastError = error.toString();
+      notifyListeners();
+    }
+  }
+
+  /// Removes a single terminal task from the worker and the local list. The
+  /// worker rejects deleting an active task, so any error is surfaced as-is.
+  Future<void> deleteTask(String taskId) async {
+    try {
+      await _api.deleteDownload(taskId);
+      _pollers.remove(taskId)?.cancel();
+      _tasks.removeWhere((t) => t.taskId == taskId);
+      notifyListeners();
+    } catch (error) {
+      lastError = error.toString();
+      notifyListeners();
+    }
+  }
+
+  /// Clears every terminal task. The worker returns the ids it removed; active
+  /// tasks stay in place both server-side and locally.
+  Future<void> clearHistory() async {
+    try {
+      final removed = (await _api.clearHistory()).toSet();
+      _tasks.removeWhere((t) => removed.contains(t.taskId));
+      notifyListeners();
     } catch (error) {
       lastError = error.toString();
       notifyListeners();
