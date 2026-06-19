@@ -15,4 +15,7 @@ dist/
 *.db
 *.log
 
+# Download artefacts (images/pdf/zip produced at runtime)
+downloads/
+
 .vs/

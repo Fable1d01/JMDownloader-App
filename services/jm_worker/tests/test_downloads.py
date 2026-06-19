@@ -146,26 +146,50 @@ class _FakeOption:
 class OutputFormatTest(unittest.TestCase):
     def test_images_adds_no_plugin(self):
         option = _FakeOption()
-        _apply_output_format(option, "images", by_photo=False)
+        _apply_output_format(option, "images", by_photo=False, output_dir="/out")
         self.assertEqual(option.plugins, {})
 
     def test_pdf_registers_img2pdf_on_after_album(self):
         option = _FakeOption()
-        _apply_output_format(option, "pdf", by_photo=False)
-        self.assertEqual(option.plugins["after_album"], [{"plugin": "img2pdf"}])
+        _apply_output_format(option, "pdf", by_photo=False, output_dir="/out")
+        self.assertEqual(
+            option.plugins["after_album"],
+            [{
+                "plugin": "img2pdf",
+                "safe": False,
+                "valid": "raise",
+                "kwargs": {"pdf_dir": "/out"},
+            }],
+        )
 
     def test_zip_registers_zip_on_after_photo_for_photo_scope(self):
         option = _FakeOption()
-        _apply_output_format(option, "zip", by_photo=True)
-        self.assertEqual(option.plugins["after_photo"], [{"plugin": "zip"}])
+        _apply_output_format(option, "zip", by_photo=True, output_dir="/out")
+        self.assertEqual(
+            option.plugins["after_photo"],
+            [{
+                "plugin": "zip",
+                "safe": False,
+                "valid": "raise",
+                "kwargs": {"zip_dir": "/out"},
+            }],
+        )
 
     def test_apply_appends_to_existing_plugins(self):
         option = _FakeOption()
         option.plugins["after_album"] = [{"plugin": "other"}]
-        _apply_output_format(option, "pdf", by_photo=False)
+        _apply_output_format(option, "pdf", by_photo=False, output_dir="/out")
         self.assertEqual(
             option.plugins["after_album"],
-            [{"plugin": "other"}, {"plugin": "img2pdf"}],
+            [
+                {"plugin": "other"},
+                {
+                    "plugin": "img2pdf",
+                    "safe": False,
+                    "valid": "raise",
+                    "kwargs": {"pdf_dir": "/out"},
+                },
+            ],
         )
 
     def test_create_download_carries_output_format(self):

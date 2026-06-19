@@ -147,7 +147,7 @@ def _build_progress_downloader(sink: ProgressSink, cancel_event: threading.Event
     return _ProgressDownloader
 
 
-def _apply_output_format(option, output_format: str, by_photo: bool) -> None:
+def _apply_output_format(option, output_format: str, by_photo: bool, output_dir: str) -> None:
     """Attach the jmcomic plugin that produces the requested output format.
 
     "images" leaves the plain image directory untouched; "pdf"/"zip" register
@@ -158,7 +158,22 @@ def _apply_output_format(option, output_format: str, by_photo: bool) -> None:
         return
     group = "after_photo" if by_photo else "after_album"
     existing = list(option.plugins.get(group, []))
-    existing.append({"plugin": plugin_key})
+    # The img2pdf/zip plugins default their output directory to os.getcwd(),
+    # which would dump PDFs/ZIPs into the repo root instead of the download
+    # folder. Pin the directory explicitly (img2pdf reads pdf_dir, zip reads
+    # zip_dir) so the artefact lands next to its images under output_dir.
+    dir_key = "pdf_dir" if plugin_key == "img2pdf" else "zip_dir"
+    # jmcomic swallows plugin failures by default: a missing dependency or a
+    # validation error is only logged, so the task would report success while
+    # producing no PDF/ZIP. Force both gates open (safe=False re-raises in
+    # call_all_plugin; valid="raise" raises on parameter validation) so a
+    # broken plugin surfaces as a failed task instead of a silent no-op.
+    existing.append({
+        "plugin": plugin_key,
+        "safe": False,
+        "valid": "raise",
+        "kwargs": {dir_key: output_dir},
+    })
     option.plugins[group] = existing
 
 
@@ -169,7 +184,7 @@ def _default_download_runner(spec: DownloadSpec, sink: ProgressSink, cancel_even
     option.dir_rule.base_dir = spec.download_dir
 
     by_photo = bool(spec.photo_ids)
-    _apply_output_format(option, spec.output_format, by_photo)
+    _apply_output_format(option, spec.output_format, by_photo, spec.download_dir)
     downloader_cls = _build_progress_downloader(sink, cancel_event, by_photo)
 
     if by_photo:
