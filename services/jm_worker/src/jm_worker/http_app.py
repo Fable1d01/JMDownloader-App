@@ -135,6 +135,28 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
 
         self._send_not_found(path)
 
+    def do_DELETE(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+
+        if path == "/downloads":
+            self._guard(lambda: self._send_json(
+                200,
+                {"removed": self.server.download_manager.clear_history()},
+            ))
+            return
+
+        if path.startswith("/downloads/"):
+            task_id = unquote(path.removeprefix("/downloads/"))
+            self._guard(lambda: self._delete_task(task_id))
+            return
+
+        self._send_not_found(path)
+
+    def _delete_task(self, task_id: str) -> None:
+        self.server.download_manager.delete_task(task_id)
+        self._send_json(200, {"task_id": task_id, "deleted": True})
+
     def _guard(self, action) -> None:
         try:
             action()

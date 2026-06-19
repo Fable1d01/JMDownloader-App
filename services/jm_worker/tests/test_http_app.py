@@ -69,6 +69,8 @@ class FakeDownloadManager:
         self.created = None
         self.cancelled = None
         self.retried = None
+        self.deleted = None
+        self.cleared = False
 
     def _task(self, status):
         return DownloadTaskResponse(
@@ -98,6 +100,13 @@ class FakeDownloadManager:
     def retry_task(self, task_id):
         self.retried = task_id
         return self._task("queued")
+
+    def delete_task(self, task_id):
+        self.deleted = task_id
+
+    def clear_history(self):
+        self.cleared = True
+        return ["task-1", "task-2"]
 
 
 class HttpAppTest(unittest.TestCase):
@@ -139,6 +148,11 @@ class HttpAppTest(unittest.TestCase):
             headers={"Content-Type": "application/json"},
             method="PUT",
         )
+        with urlopen(request, timeout=2) as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
+
+    def delete_json(self, path):
+        request = Request(self.base_url + path, method="DELETE")
         with urlopen(request, timeout=2) as response:
             return response.status, json.loads(response.read().decode("utf-8"))
 
@@ -238,6 +252,21 @@ class HttpAppTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["status"], "queued")
         self.assertEqual(self.manager.retried, "task-1")
+
+    def test_delete_download(self):
+        status, body = self.delete_json("/downloads/task-1")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(self.manager.deleted, "task-1")
+        self.assertEqual(body["task_id"], "task-1")
+        self.assertTrue(body["deleted"])
+
+    def test_clear_history(self):
+        status, body = self.delete_json("/downloads")
+
+        self.assertEqual(status, 200)
+        self.assertTrue(self.manager.cleared)
+        self.assertEqual(body["removed"], ["task-1", "task-2"])
 
     def test_invalid_download_body(self):
         request = Request(

@@ -72,6 +72,22 @@ class TaskStoreTest(unittest.TestCase):
         tasks = self.store.list_tasks()
         self.assertEqual([t.task_id for t in tasks], ["task-2", "task-1"])
 
+    def test_delete_removes_task(self):
+        self.store.save(_task("task-1"))
+        self.store.save(_task("task-2"))
+
+        self.store.delete("task-1")
+
+        self.assertIsNone(self.store.get("task-1"))
+        self.assertEqual([t.task_id for t in self.store.list_tasks()], ["task-2"])
+
+    def test_delete_missing_is_noop(self):
+        self.store.save(_task("task-1"))
+
+        self.store.delete("task-404")
+
+        self.assertIsNotNone(self.store.get("task-1"))
+
     def test_persists_across_reopen(self):
         self.store.save(_task("task-1", status="completed", title="持久本子"))
         self.store.close()

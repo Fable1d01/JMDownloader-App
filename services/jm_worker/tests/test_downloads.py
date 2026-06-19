@@ -334,6 +334,70 @@ class DownloadManagerPersistenceTest(unittest.TestCase):
             manager.retry_task("task-404")
         self.assertEqual(raised.exception.status_code, 404)
 
+    def test_delete_removes_completed_task(self):
+        manager = self._manager(lambda *a: None)
+        task = manager.create_download("123")
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(task.task_id).status == "completed")
+        )
+
+        manager.delete_task(task.task_id)
+
+        with self.assertRaises(WorkerError) as raised:
+            manager.get_task(task.task_id)
+        self.assertEqual(raised.exception.status_code, 404)
+        self.assertIsNone(self._stores[-1].get(task.task_id))
+
+    def test_delete_rejects_running_task(self):
+        release = threading.Event()
+
+        def runner(spec, sink, cancel_event):
+            release.wait(timeout=2)
+
+        manager = self._manager(runner)
+        task = manager.create_download("123")
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(task.task_id).status == "running")
+        )
+
+        with self.assertRaises(WorkerError) as raised:
+            manager.delete_task(task.task_id)
+        self.assertEqual(raised.exception.status_code, 409)
+        release.set()
+
+    def test_delete_unknown_task_raises_404(self):
+        manager = self._manager(lambda *a: None)
+        with self.assertRaises(WorkerError) as raised:
+            manager.delete_task("task-404")
+        self.assertEqual(raised.exception.status_code, 404)
+
+    def test_clear_history_removes_only_terminal_tasks(self):
+        release = threading.Event()
+
+        def runner(spec, sink, cancel_event):
+            # task with album 999 blocks; others complete immediately.
+            if spec.album_id == "999":
+                release.wait(timeout=2)
+
+        manager = self._manager(runner)
+        done = manager.create_download("111")
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(done.task_id).status == "completed")
+        )
+        running = manager.create_download("999")
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(running.task_id).status == "running")
+        )
+
+        removed = manager.clear_history()
+
+        self.assertIn(done.task_id, removed)
+        self.assertNotIn(running.task_id, removed)
+        self.assertEqual(manager.get_task(running.task_id).status, "running")
+        with self.assertRaises(WorkerError):
+            manager.get_task(done.task_id)
+        release.set()
+
 
 if __name__ == "__main__":
     unittest.main()

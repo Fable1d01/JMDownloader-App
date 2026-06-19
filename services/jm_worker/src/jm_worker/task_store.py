@@ -114,6 +114,13 @@ class TaskStore:
             ).fetchall()
         return [_row_to_response(row) for row in rows]
 
+    def delete(self, task_id: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM download_tasks WHERE task_id = ?", (task_id,)
+            )
+            self._conn.commit()
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()

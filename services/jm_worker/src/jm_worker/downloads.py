@@ -378,6 +378,57 @@ class DownloadManager:
         self._start_thread(task)
         return task.snapshot()
 
+    # Tasks in these states have stopped running and are safe to delete.
+    _TERMINAL_STATUSES = ("completed", "failed", "cancelled")
+
+    def delete_task(self, task_id: str) -> None:
+        # A running or queued task must be cancelled before it can be removed,
+        # otherwise its thread would keep writing a row we just deleted.
+        with self._lock:
+            task = self._tasks.get(task_id)
+            stored = self._store.get(task_id) if self._store is not None else None
+            if task is None and stored is None:
+                raise self._not_found(task_id)
+            status = task.snapshot().status if task is not None else stored.status
+            if status not in self._TERMINAL_STATUSES:
+                raise WorkerError(
+                    code="task_not_deletable",
+                    message="正在进行的任务不能删除，请先取消。",
+                    detail=f"{task_id} 当前状态为 {status}",
+                    retryable=False,
+                    status_code=409,
+                )
+            self._tasks.pop(task_id, None)
+        if self._store is not None:
+            self._store.delete(task_id)
+
+    def clear_history(self) -> list[str]:
+        # Remove every terminal task, leaving active downloads untouched.
+        # Returns the ids removed so callers can report what was cleared.
+        removed: list[str] = []
+        with self._lock:
+            live_terminal = {
+                tid
+                for tid, state in self._tasks.items()
+                if state.snapshot().status in self._TERMINAL_STATUSES
+            }
+            stored_terminal = set()
+            if self._store is not None:
+                stored_terminal = {
+                    task.task_id
+                    for task in self._store.list_tasks()
+                    if task.status in self._TERMINAL_STATUSES
+                    and task.task_id not in self._tasks
+                }
+            target = live_terminal | stored_terminal
+            for tid in target:
+                self._tasks.pop(tid, None)
+            removed = list(target)
+        if self._store is not None:
+            for tid in removed:
+                self._store.delete(tid)
+        return removed
+
     def _require_task(self, task_id: str) -> _TaskState:
         with self._lock:
             task = self._tasks.get(task_id)
