@@ -4,16 +4,20 @@ import '../features/album_detail/album_detail_controller.dart';
 import '../features/album_detail/album_detail_page.dart';
 import '../features/download/download_controller.dart';
 import '../features/download/queue_page.dart';
+import '../features/search/search_controller.dart';
+import '../features/search/search_page.dart';
 
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
     required this.albumDetailController,
     required this.downloadController,
+    required this.searchController,
   });
 
   final AlbumDetailController albumDetailController;
   final DownloadController downloadController;
+  final SearchResultsController searchController;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -21,6 +25,13 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _selectedIndex = 0;
+
+  /// Switches to the ID Detail page and loads the album. Used when a search
+  /// result is tapped so the user lands on the familiar download view.
+  void _openAlbum(String albumId) {
+    widget.albumDetailController.fetch(albumId);
+    setState(() => _selectedIndex = 0);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -68,6 +79,11 @@ class _AppShellState extends State<AppShell> {
         return AlbumDetailPage(
           controller: widget.albumDetailController,
           downloadController: widget.downloadController,
+        );
+      case 1:
+        return SearchPage(
+          controller: widget.searchController,
+          onOpenAlbum: _openAlbum,
         );
       case 2:
         return QueuePage(controller: widget.downloadController);

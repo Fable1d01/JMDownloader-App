@@ -4,8 +4,10 @@ import 'package:flutter_desktop/app/app_shell.dart';
 import 'package:flutter_desktop/features/album_detail/album_detail_controller.dart';
 import 'package:flutter_desktop/features/album_detail/models.dart';
 import 'package:flutter_desktop/features/download/download_controller.dart';
+import 'package:flutter_desktop/features/search/search_controller.dart';
 
 import 'support/fake_download_api.dart';
+import 'support/fake_search_api.dart';
 
 class SmokeAlbumApi implements AlbumApi {
   @override
@@ -33,6 +35,7 @@ void main() {
         home: AppShell(
           albumDetailController: AlbumDetailController(api: SmokeAlbumApi()),
           downloadController: DownloadController(api: FakeDownloadApi()),
+          searchController: SearchResultsController(api: FakeSearchApi()),
         ),
       ),
     );

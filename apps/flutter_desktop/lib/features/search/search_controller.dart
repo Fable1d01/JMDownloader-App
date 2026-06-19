@@ -13,8 +13,8 @@ enum SearchStatus {
   failed,
 }
 
-class SearchController extends ChangeNotifier {
-  SearchController({required SearchApi api}) : _api = api;
+class SearchResultsController extends ChangeNotifier {
+  SearchResultsController({required SearchApi api}) : _api = api;
 
   final SearchApi _api;
 

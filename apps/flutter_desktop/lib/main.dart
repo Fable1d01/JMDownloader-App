@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'app/app_shell.dart';
 import 'features/album_detail/album_detail_controller.dart';
 import 'features/download/download_controller.dart';
+import 'features/search/search_controller.dart';
 import 'infrastructure/worker/worker_api_client.dart';
 import 'infrastructure/worker/worker_launch_config.dart';
 import 'infrastructure/worker/worker_process.dart';
@@ -93,12 +94,14 @@ class JmHelperApp extends StatefulWidget {
 class _JmHelperAppState extends State<JmHelperApp> {
   late final AlbumDetailController _albumDetailController;
   late final DownloadController _downloadController;
+  late final SearchResultsController _searchController;
 
   @override
   void initState() {
     super.initState();
     _albumDetailController = AlbumDetailController(api: widget.apiClient);
     _downloadController = DownloadController(api: widget.apiClient);
+    _searchController = SearchResultsController(api: widget.apiClient);
     // Populate the queue with persisted history and resume active tasks.
     _downloadController.loadHistory();
   }
@@ -107,6 +110,7 @@ class _JmHelperAppState extends State<JmHelperApp> {
   void dispose() {
     _albumDetailController.dispose();
     _downloadController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -121,6 +125,7 @@ class _JmHelperAppState extends State<JmHelperApp> {
       home: AppShell(
         albumDetailController: _albumDetailController,
         downloadController: _downloadController,
+        searchController: _searchController,
       ),
     );
   }
