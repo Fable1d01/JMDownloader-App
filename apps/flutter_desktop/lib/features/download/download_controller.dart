@@ -35,6 +35,14 @@ class DownloadController extends ChangeNotifier {
 
   List<DownloadTask> get tasks => List.unmodifiable(_tasks);
 
+  /// Tasks still queued or running; shown on the Queue page.
+  List<DownloadTask> get activeTasks =>
+      _tasks.where((t) => !t.isTerminal).toList(growable: false);
+
+  /// Tasks that have finished (completed/failed/cancelled); shown on History.
+  List<DownloadTask> get historyTasks =>
+      _tasks.where((t) => t.isTerminal).toList(growable: false);
+
   /// Loads persisted task history from the worker and resumes polling any
   /// tasks that are still active. Call once after the worker is ready.
   Future<void> loadHistory() async {
@@ -75,6 +83,7 @@ class DownloadController extends ChangeNotifier {
   }
 
   Future<void> cancel(String taskId) async {
+    lastError = '';
     try {
       _replace(await _api.cancelDownload(taskId));
     } catch (error) {
@@ -84,6 +93,7 @@ class DownloadController extends ChangeNotifier {
   }
 
   Future<void> retry(String taskId) async {
+    lastError = '';
     try {
       final task = await _api.retryDownload(taskId);
       _replace(task);
@@ -96,9 +106,25 @@ class DownloadController extends ChangeNotifier {
     }
   }
 
+  /// Re-runs a finished task. A failed/cancelled task resumes in place via
+  /// retry; a completed task is re-queued as a fresh download since the worker
+  /// only allows retrying failed or cancelled tasks.
+  Future<void> redownload(DownloadTask task) async {
+    if (task.status == 'failed' || task.status == 'cancelled') {
+      await retry(task.taskId);
+    } else {
+      await startDownload(
+        task.albumId,
+        photoIds: task.photoIds,
+        output: task.outputFormat,
+      );
+    }
+  }
+
   /// Removes a single terminal task from the worker and the local list. The
   /// worker rejects deleting an active task, so any error is surfaced as-is.
   Future<void> deleteTask(String taskId) async {
+    lastError = '';
     try {
       await _api.deleteDownload(taskId);
       _pollers.remove(taskId)?.cancel();
@@ -113,6 +139,7 @@ class DownloadController extends ChangeNotifier {
   /// Clears every terminal task. The worker returns the ids it removed; active
   /// tasks stay in place both server-side and locally.
   Future<void> clearHistory() async {
+    lastError = '';
     try {
       final removed = (await _api.clearHistory()).toSet();
       _tasks.removeWhere((t) => removed.contains(t.taskId));

@@ -62,4 +62,31 @@ void main() {
     expect(api.cleared, isTrue);
     expect(controller.tasks.map((t) => t.taskId), ['task-2']);
   });
+
+  test('a failed action records lastError', () async {
+    final api = FakeDownloadApi()..history = [_task('task-1', 'failed')];
+    final controller = DownloadController(api: api);
+    await controller.loadHistory();
+
+    api.failNext = 'boom';
+    await controller.retry('task-1');
+
+    expect(controller.lastError, contains('boom'));
+  });
+
+  test('a successful action clears a stale lastError', () async {
+    final api = FakeDownloadApi()..history = [_task('task-1', 'failed')];
+    final controller = DownloadController(api: api);
+    await controller.loadHistory();
+
+    api.failNext = 'boom';
+    await controller.retry('task-1');
+    expect(controller.lastError, isNotEmpty);
+
+    // The next retry succeeds and must wipe the stale error so the UI
+    // does not report a phantom failure.
+    await controller.retry('task-1');
+
+    expect(controller.lastError, isEmpty);
+  });
 }

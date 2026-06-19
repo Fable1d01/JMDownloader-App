@@ -11,6 +11,10 @@ class FakeDownloadApi implements DownloadApi {
   bool cleared = false;
   List<DownloadTask> history = const [];
 
+  /// When set, the next cancel/retry call throws this error once, then clears.
+  /// Lets tests exercise the controller's failure-handling paths.
+  String? failNext;
+
   DownloadTask _task(String albumId, List<String> photoIds, String status) {
     return DownloadTask(
       taskId: 'task-1',
@@ -45,14 +49,24 @@ class FakeDownloadApi implements DownloadApi {
 
   @override
   Future<DownloadTask> cancelDownload(String taskId) async {
+    _maybeFail();
     cancelled.add(taskId);
     return _task('123', const [], 'cancelled');
   }
 
   @override
   Future<DownloadTask> retryDownload(String taskId) async {
+    _maybeFail();
     retried.add(taskId);
     return _task('123', const [], 'queued');
+  }
+
+  void _maybeFail() {
+    final error = failNext;
+    if (error != null) {
+      failNext = null;
+      throw Exception(error);
+    }
   }
 
   @override

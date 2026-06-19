@@ -17,9 +17,9 @@ class QueuePage extends StatelessWidget {
         child: ListenableBuilder(
           listenable: controller,
           builder: (context, _) {
-            final tasks = controller.tasks;
+            final tasks = controller.activeTasks;
             if (tasks.isEmpty) {
-              return const Center(child: Text('暂无下载任务'));
+              return const Center(child: Text('暂无进行中的任务'));
             }
             return ListView.separated(
               itemCount: tasks.length,
@@ -60,24 +60,42 @@ class _TaskTile extends StatelessWidget {
             ),
         ],
       ),
-      trailing: _buildAction(),
+      trailing: _buildAction(context),
     );
   }
 
-  Widget? _buildAction() {
+  Widget? _buildAction(BuildContext context) {
     if (!task.isTerminal) {
       return TextButton(
-        onPressed: () => controller.cancel(task.taskId),
+        onPressed: () => _run(context, () => controller.cancel(task.taskId), '取消失败'),
         child: const Text('取消'),
       );
     }
     if (task.status == 'failed' || task.status == 'cancelled') {
       return TextButton(
-        onPressed: () => controller.retry(task.taskId),
+        onPressed: () => _run(context, () => controller.retry(task.taskId), '重试失败'),
         child: const Text('重试'),
       );
     }
     return null;
+  }
+
+  /// Runs a controller action and surfaces any failure as a SnackBar. The
+  /// controller swallows errors into [DownloadController.lastError], so we
+  /// inspect it after the call to decide whether to warn the user.
+  Future<void> _run(
+    BuildContext context,
+    Future<void> Function() action,
+    String failurePrefix,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await action();
+    final error = controller.lastError;
+    if (error.isNotEmpty) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('$failurePrefix：$error')),
+      );
+    }
   }
 
   String _statusLabel(DownloadTask task) {
