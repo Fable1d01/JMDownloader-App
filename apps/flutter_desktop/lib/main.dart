@@ -4,6 +4,7 @@ import 'app/app_shell.dart';
 import 'features/album_detail/album_detail_controller.dart';
 import 'features/download/download_controller.dart';
 import 'infrastructure/worker/worker_api_client.dart';
+import 'infrastructure/worker/worker_launch_config.dart';
 import 'infrastructure/worker/worker_process.dart';
 
 void main() {
@@ -24,14 +25,11 @@ class _JmHelperBootstrapState extends State<JmHelperBootstrap> {
   @override
   void initState() {
     super.initState();
+    final launch = WorkerLaunchConfig.resolve();
     _workerProcess = WorkerProcessController(
-      executable: 'python',
-      arguments: const ['-m', 'jm_worker.main'],
-      workingDirectory: r'D:\JMDownload\jm-helper-app',
-      environment: const {
-        'PYTHONPATH':
-            r'services\jm_worker\src;D:\JMDownload\JMComic-Crawler-Python\src',
-      },
+      executable: launch.executable,
+      arguments: launch.arguments,
+      workingDirectory: launch.workingDirectory,
     );
     _clientFuture = _startWorker();
   }

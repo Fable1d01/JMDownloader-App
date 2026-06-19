@@ -8,7 +8,12 @@ version = "0.1.0"
 description = "Local worker for JM Helper desktop app"
 requires-python = ">=3.12"
 dependencies = [
-  "jmcomic",
+  "jmcomic==2.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8",
 ]
 
 [tool.setuptools.packages.find]

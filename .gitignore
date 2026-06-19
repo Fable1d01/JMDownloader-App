@@ -10,6 +10,9 @@ __pycache__/
 .mypy_cache/
 .venv/
 dist/
+*.egg-info/
 
 *.db
 *.log
+
+.vs/
