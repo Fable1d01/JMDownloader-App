@@ -8,10 +8,18 @@ from jm_worker.errors import WorkerError
 
 
 class WorkerHttpServer(ThreadingHTTPServer):
-    def __init__(self, server_address, request_handler_class, service, download_manager) -> None:
+    def __init__(
+        self,
+        server_address,
+        request_handler_class,
+        service,
+        download_manager,
+        settings_service=None,
+    ) -> None:
         super().__init__(server_address, request_handler_class)
         self.service = service
         self.download_manager = download_manager
+        self.settings_service = settings_service
 
 
 class WorkerRequestHandler(BaseHTTPRequestHandler):
@@ -44,6 +52,12 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
                 page = 1
             self._guard(lambda: self._send_json(
                 200, self.server.service.search(query, page).to_dict()
+            ))
+            return
+
+        if path == "/settings":
+            self._guard(lambda: self._send_json(
+                200, self.server.settings_service.get_settings()
             ))
             return
 
@@ -100,6 +114,22 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
             task_id = unquote(path[len("/downloads/"):-len("/retry")])
             self._guard(lambda: self._send_json(
                 200, self.server.download_manager.retry_task(task_id).to_dict()
+            ))
+            return
+
+        self._send_not_found(path)
+
+    def do_PUT(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path.rstrip("/") or "/"
+
+        body = self._read_json_body()
+        if body is None:
+            return
+
+        if path == "/settings":
+            self._guard(lambda: self._send_json(
+                200, self.server.settings_service.update_settings(body)
             ))
             return
 
@@ -165,5 +195,13 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
 
-def create_server(host: str, port: int, service, download_manager) -> WorkerHttpServer:
-    return WorkerHttpServer((host, port), WorkerRequestHandler, service, download_manager)
+def create_server(
+    host: str, port: int, service, download_manager, settings_service=None
+) -> WorkerHttpServer:
+    return WorkerHttpServer(
+        (host, port),
+        WorkerRequestHandler,
+        service,
+        download_manager,
+        settings_service,
+    )

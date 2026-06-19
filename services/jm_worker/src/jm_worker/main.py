@@ -7,6 +7,8 @@ import sys
 from jm_worker.downloads import DEFAULT_DOWNLOAD_DIR, DownloadManager
 from jm_worker.http_app import create_server
 from jm_worker.services import WorkerService
+from jm_worker.settings_service import KEY_DOWNLOAD_DIR, SettingsService
+from jm_worker.settings_store import SettingsStore
 from jm_worker.task_store import TaskStore
 
 
@@ -33,8 +35,13 @@ def main() -> int:
     data_dir = os.environ.get("JM_DATA_DIR", DEFAULT_DATA_DIR)
     os.makedirs(data_dir, exist_ok=True)
     store = TaskStore(os.path.join(data_dir, "tasks.db"))
+    settings_store = SettingsStore(os.path.join(data_dir, "settings.db"))
+    # A persisted download_dir overrides the env/default, so a directory chosen
+    # in the settings page survives restarts.
+    download_dir = settings_store.get(KEY_DOWNLOAD_DIR, download_dir)
     download_manager = DownloadManager(download_dir=download_dir, store=store)
-    server = create_server(HOST, 0, service, download_manager)
+    settings_service = SettingsService(settings_store, download_manager)
+    server = create_server(HOST, 0, service, download_manager, settings_service)
     _, port = server.server_address
     print(build_startup_message(port), flush=True)
     try:
@@ -44,6 +51,7 @@ def main() -> int:
     finally:
         server.server_close()
         store.close()
+        settings_store.close()
     return 0
 
 

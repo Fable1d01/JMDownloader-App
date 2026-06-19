@@ -50,6 +50,20 @@ class FakeService:
         )
 
 
+class FakeSettingsService:
+    def __init__(self):
+        self.settings = {"download_dir": "/tmp/jm-out", "default_output_format": "images"}
+        self.updated = None
+
+    def get_settings(self):
+        return dict(self.settings)
+
+    def update_settings(self, payload):
+        self.updated = payload
+        self.settings.update(payload)
+        return dict(self.settings)
+
+
 class FakeDownloadManager:
     def __init__(self):
         self.created = None
@@ -90,7 +104,10 @@ class HttpAppTest(unittest.TestCase):
     def setUp(self):
         self.manager = FakeDownloadManager()
         self.service = FakeService()
-        self.server = create_server("127.0.0.1", 0, self.service, self.manager)
+        self.settings_service = FakeSettingsService()
+        self.server = create_server(
+            "127.0.0.1", 0, self.service, self.manager, self.settings_service
+        )
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         host, port = self.server.server_address
@@ -111,6 +128,16 @@ class HttpAppTest(unittest.TestCase):
             data=json.dumps(body).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
+        )
+        with urlopen(request, timeout=2) as response:
+            return response.status, json.loads(response.read().decode("utf-8"))
+
+    def put_json(self, path, body):
+        request = Request(
+            self.base_url + path,
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="PUT",
         )
         with urlopen(request, timeout=2) as response:
             return response.status, json.loads(response.read().decode("utf-8"))
@@ -142,6 +169,26 @@ class HttpAppTest(unittest.TestCase):
 
         self.assertEqual(status, 200)
         self.assertEqual(self.service.searched, ("test", 1))
+
+    def test_get_settings(self):
+        status, body = self.get_json("/settings")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["download_dir"], "/tmp/jm-out")
+        self.assertEqual(body["default_output_format"], "images")
+
+    def test_put_settings(self):
+        status, body = self.put_json(
+            "/settings", {"download_dir": "/new/dir", "default_output_format": "pdf"}
+        )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            self.settings_service.updated,
+            {"download_dir": "/new/dir", "default_output_format": "pdf"},
+        )
+        self.assertEqual(body["download_dir"], "/new/dir")
+        self.assertEqual(body["default_output_format"], "pdf")
 
     def test_not_found(self):
         with self.assertRaises(HTTPError) as raised:

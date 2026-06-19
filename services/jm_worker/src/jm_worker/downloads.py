@@ -213,6 +213,17 @@ class DownloadManager:
         self._lock = threading.Lock()
         self._counter = self._initial_counter()
 
+    @property
+    def download_dir(self) -> str:
+        with self._lock:
+            return self._download_dir
+
+    def set_download_dir(self, download_dir: str) -> None:
+        # New downloads pick up the change immediately; tasks already created
+        # keep the directory they were started with (stored on _TaskState).
+        with self._lock:
+            self._download_dir = os.path.abspath(download_dir)
+
     def _initial_counter(self) -> int:
         # Continue task numbering past anything already persisted so restarts
         # never reuse a task id.
