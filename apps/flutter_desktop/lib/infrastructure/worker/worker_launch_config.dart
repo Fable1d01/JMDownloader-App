@@ -31,14 +31,39 @@ class WorkerLaunchConfig {
     return parts.join(Platform.pathSeparator);
   }
 
-  /// Resolves the launch configuration by locating the repository root at
-  /// runtime instead of relying on hardcoded absolute paths.
+  /// Relative path (from the app executable's directory) of the bundled,
+  /// frozen worker shipped in packaged builds. PyInstaller produces this as a
+  /// standalone executable that needs no Python install on the user's machine.
+  static String get _packagedWorkerRelative {
+    final exe = Platform.isWindows ? 'jm_worker.exe' : 'jm_worker';
+    return ['worker', exe].join(Platform.pathSeparator);
+  }
+
+  /// Resolves the launch configuration, preferring a packaged worker and
+  /// falling back to the development virtualenv.
   ///
-  /// Starting points (the running executable's directory and the current
-  /// working directory) are each walked upwards until a directory containing
-  /// `services/jm_worker/.venv/<interpreter>` is found. Throws
-  /// [WorkerLaunchException] when no such layout is found.
+  /// In a packaged build the frozen worker sits at `worker/jm_worker(.exe)`
+  /// next to the app executable; that is checked first. Otherwise the running
+  /// executable's directory and the current working directory are each walked
+  /// upwards until a directory containing `services/jm_worker/.venv/<interpreter>`
+  /// is found (the development layout). Throws [WorkerLaunchException] when
+  /// neither is present.
   factory WorkerLaunchConfig.resolve() {
+    // 1. Packaged worker next to the app executable.
+    final exeDir = File(Platform.resolvedExecutable).parent;
+    final packagedWorker = File(
+      '${exeDir.path}${Platform.pathSeparator}$_packagedWorkerRelative',
+    );
+    if (packagedWorker.existsSync()) {
+      return WorkerLaunchConfig(
+        executable: packagedWorker.path,
+        arguments: const [],
+        workingDirectory: packagedWorker.parent.path,
+      );
+    }
+
+    // 2. Development virtualenv discovered by walking up from the executable
+    //    directory and the current working directory.
     final interpreterRelative = _venvInterpreterRelative;
     final candidates = <Directory>[
       File(Platform.resolvedExecutable).parent,

@@ -9,10 +9,11 @@ from dataclasses import dataclass
 
 from jm_worker.errors import WorkerError
 from jm_worker.models import DownloadTaskResponse
+from jm_worker.paths import default_download_dir
 from jm_worker.services import normalize_album_id
 
 
-DEFAULT_DOWNLOAD_DIR = os.path.abspath("downloads")
+DEFAULT_DOWNLOAD_DIR = default_download_dir()
 
 # Output formats the worker knows how to produce. "images" is the plain
 # directory of downloaded images; the others map to jmcomic plugins.

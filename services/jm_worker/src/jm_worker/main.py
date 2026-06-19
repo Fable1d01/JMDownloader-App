@@ -6,6 +6,7 @@ import sys
 
 from jm_worker.downloads import DEFAULT_DOWNLOAD_DIR, DownloadManager
 from jm_worker.http_app import create_server
+from jm_worker.paths import default_data_dir
 from jm_worker.services import WorkerService
 from jm_worker.settings_service import KEY_DOWNLOAD_DIR, SettingsService
 from jm_worker.settings_store import SettingsStore
@@ -14,7 +15,7 @@ from jm_worker.task_store import TaskStore
 
 HOST = "127.0.0.1"
 
-DEFAULT_DATA_DIR = os.path.abspath("data")
+DEFAULT_DATA_DIR = default_data_dir()
 
 
 def build_startup_message(port: int) -> str:

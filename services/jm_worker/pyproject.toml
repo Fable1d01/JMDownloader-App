@@ -16,6 +16,9 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
   "pytest>=8",
+  # Used by scripts/package_windows.sh to freeze the worker into a
+  # self-contained executable for the green (portable) distribution.
+  "pyinstaller>=6",
 ]
 
 [tool.setuptools.packages.find]
