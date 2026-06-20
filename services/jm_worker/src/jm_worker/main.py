@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 
 from jm_worker.downloads import (
     DEFAULT_DOWNLOAD_DIR,
@@ -26,6 +27,39 @@ from jm_worker.task_store import TaskStore
 HOST = "127.0.0.1"
 
 DEFAULT_DATA_DIR = default_data_dir()
+
+
+def _watch_parent_via_stdin(server, stream=None) -> None:
+    """Shut the server down when the parent process goes away.
+
+    The launching app keeps the worker's stdin pipe open for the worker's
+    lifetime. When the app exits — cleanly, by crash, or killed — the OS closes
+    the write end of that pipe, so a blocking read here returns EOF (empty
+    bytes). That is our cue to stop serving and let the process exit, which
+    prevents the worker from lingering as an orphan. This does not depend on the
+    app sending any signal or on a parent-kill cascading to children.
+
+    If stdin is unavailable (e.g. detached), the read raises or returns at once
+    and we simply stop watching, leaving the normal Ctrl-C / shutdown paths in
+    place. ``stream`` is injectable for testing; it defaults to stdin's binary
+    buffer.
+    """
+    if stream is None:
+        stdin = sys.stdin
+        if stdin is None:
+            return
+        stream = getattr(stdin, "buffer", stdin)
+    try:
+        while True:
+            chunk = stream.read(1)
+            if not chunk:
+                break  # EOF: parent closed the pipe.
+    except (OSError, ValueError):
+        # stdin closed underneath us or is not readable; stop watching.
+        return
+    finally:
+        # serve_forever() runs on the main thread; shutdown() unblocks it.
+        server.shutdown()
 
 
 def build_startup_message(port: int) -> str:
@@ -71,6 +105,12 @@ def main() -> int:
     server = create_server(HOST, 0, service, download_manager, settings_service)
     _, port = server.server_address
     print(build_startup_message(port), flush=True)
+    # Tie the worker's lifetime to the launching app: when that process exits,
+    # our stdin pipe hits EOF and this daemon thread stops the server, so the
+    # worker never lingers as an orphan after the app window closes.
+    threading.Thread(
+        target=_watch_parent_via_stdin, args=(server,), daemon=True
+    ).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
