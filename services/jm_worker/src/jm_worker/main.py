@@ -31,6 +31,14 @@ def build_startup_message(port: int) -> str:
 
 
 def main() -> int:
+    # jmcomic logs every API call to stdout via a StreamHandler. Flutter reads
+    # only the startup line and then stops draining stdout, so on Windows the
+    # ~64KB pipe buffer eventually fills and the next log write blocks the
+    # worker thread forever (search hangs). Silence that logging at the source.
+    from jmcomic import disable_jm_log
+
+    disable_jm_log()
+
     service = WorkerService()
     download_dir = os.environ.get("JM_DOWNLOAD_DIR", DEFAULT_DOWNLOAD_DIR)
     data_dir = os.environ.get("JM_DATA_DIR", DEFAULT_DATA_DIR)

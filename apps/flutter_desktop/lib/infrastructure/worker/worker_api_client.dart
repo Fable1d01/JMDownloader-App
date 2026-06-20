@@ -14,7 +14,16 @@ class WorkerApiClient
   WorkerApiClient({
     required this.baseUrl,
     HttpClient? httpClient,
-  }) : _httpClient = httpClient ?? HttpClient();
+  }) : _httpClient = httpClient ?? _localHttpClient();
+
+  /// The worker always lives on 127.0.0.1. Under a global/TUN proxy the default
+  /// HttpClient honors the system proxy and tries to route even loopback
+  /// requests through it; the proxy can't dial back the worker's ephemeral port
+  /// and the call hangs until it times out. Forcing DIRECT keeps worker traffic
+  /// off the proxy entirely.
+  static HttpClient _localHttpClient() {
+    return HttpClient()..findProxy = (_) => 'DIRECT';
+  }
 
   final String baseUrl;
   final HttpClient _httpClient;
