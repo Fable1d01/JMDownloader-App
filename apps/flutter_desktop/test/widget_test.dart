@@ -43,11 +43,12 @@ void main() {
       ),
     );
 
-    expect(find.text('ID Detail'), findsOneWidget);
     expect(find.text('Search'), findsOneWidget);
     expect(find.text('Queue'), findsOneWidget);
     expect(find.text('History'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('查询'), findsOneWidget);
+    // Search is the entry page; its filter chips and search button are present.
+    expect(find.text('搜索'), findsOneWidget);
+    expect(find.text('综合'), findsOneWidget);
   });
 }

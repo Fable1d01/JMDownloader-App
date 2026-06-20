@@ -12,8 +12,8 @@ class SearchPage extends StatefulWidget {
 
   final SearchResultsController controller;
 
-  /// Invoked when a result is tapped; the shell switches to the ID Detail page
-  /// and loads the album.
+  /// Invoked with a JM id when a result is tapped or a pure-number query is
+  /// submitted; the shell opens that album's detail page.
   final ValueChanged<String> onOpenAlbum;
 
   @override
@@ -22,6 +22,12 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage> {
   final TextEditingController _queryController = TextEditingController();
+  SearchType _type = SearchType.site;
+
+  // Matches a query that is nothing but digits (optionally JM-prefixed). Such
+  // input is treated as a direct album lookup rather than a keyword search.
+  static final RegExp _idQuery = RegExp(r'^\s*(?:JM)?\s*\d+\s*$',
+      caseSensitive: false);
 
   @override
   void dispose() {
@@ -29,8 +35,34 @@ class _SearchPageState extends State<SearchPage> {
     super.dispose();
   }
 
+  /// Switches the active filter. If results are already showing for a keyword
+  /// query, re-run it under the new scope so the change takes effect at once.
+  void _onTypeChanged(SearchType type) {
+    setState(() => _type = type);
+    final text = _queryController.text.trim();
+    if (text.isEmpty || _idQuery.hasMatch(text)) {
+      return;
+    }
+    if (widget.controller.status == SearchStatus.loaded ||
+        widget.controller.status == SearchStatus.failed) {
+      widget.controller.search(text, type: type);
+    }
+  }
+
   void _submit() {
-    widget.controller.search(_queryController.text);
+    final text = _queryController.text.trim();
+    if (text.isEmpty) {
+      widget.controller.search(text, type: _type); // surfaces the empty hint
+      return;
+    }
+    // A pure JM number jumps straight to the detail page; anything else runs a
+    // scoped keyword search.
+    if (_idQuery.hasMatch(text)) {
+      final id = RegExp(r'\d+').allMatches(text).map((m) => m.group(0)).join();
+      widget.onOpenAlbum(id);
+      return;
+    }
+    widget.controller.search(text, type: _type);
   }
 
   @override
@@ -43,7 +75,7 @@ class _SearchPageState extends State<SearchPage> {
           TextField(
             controller: _queryController,
             decoration: InputDecoration(
-              hintText: '搜索关键词、作者或 JM 号',
+              hintText: '搜索关键词，或直接输入 JM 号',
               prefixIcon: const Icon(Icons.search),
               border: const OutlineInputBorder(),
               suffixIcon: Padding(
@@ -57,6 +89,11 @@ class _SearchPageState extends State<SearchPage> {
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => _submit(),
           ),
+          const SizedBox(height: 12),
+          _FilterBar(
+            selected: _type,
+            onChanged: _onTypeChanged,
+          ),
           const SizedBox(height: 20),
           Expanded(
             child: _SearchBody(
@@ -64,6 +101,33 @@ class _SearchPageState extends State<SearchPage> {
               onOpenAlbum: widget.onOpenAlbum,
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Lets the user scope the next search to a single field. A JM-number query
+/// ignores this and opens the album directly.
+class _FilterBar extends StatelessWidget {
+  const _FilterBar({required this.selected, required this.onChanged});
+
+  final SearchType selected;
+  final ValueChanged<SearchType> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Wrap(
+        spacing: 8,
+        children: [
+          for (final type in SearchType.values)
+            ChoiceChip(
+              label: Text(type.label),
+              selected: type == selected,
+              onSelected: (_) => onChanged(type),
+            ),
         ],
       ),
     );

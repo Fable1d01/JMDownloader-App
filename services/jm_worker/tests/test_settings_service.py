@@ -19,6 +19,10 @@ class FakeManager:
     def __init__(self, download_dir="/tmp/jm-out"):
         self._download_dir = download_dir
         self.applied = None
+        self._max_concurrent = 3
+        self._image_threads = 30
+        self.applied_max_concurrent = None
+        self.applied_image_threads = None
 
     @property
     def download_dir(self):
@@ -27,6 +31,22 @@ class FakeManager:
     def set_download_dir(self, download_dir):
         self._download_dir = download_dir
         self.applied = download_dir
+
+    @property
+    def max_concurrent(self):
+        return self._max_concurrent
+
+    @property
+    def image_threads(self):
+        return self._image_threads
+
+    def set_max_concurrent(self, value):
+        self._max_concurrent = value
+        self.applied_max_concurrent = value
+
+    def set_image_threads(self, value):
+        self._image_threads = value
+        self.applied_image_threads = value
 
 
 class SettingsServiceTest(unittest.TestCase):
@@ -84,6 +104,31 @@ class SettingsServiceTest(unittest.TestCase):
         self.store.set("default_output_format", "pdf")
         self.service.update_settings({"download_dir": "/only/dir"})
         self.assertEqual(self.store.get("default_output_format"), "pdf")
+
+    def test_get_reports_manager_concurrency_values(self):
+        settings = self.service.get_settings()
+        self.assertEqual(settings["max_concurrent_downloads"], 3)
+        self.assertEqual(settings["image_threads"], 30)
+
+    def test_update_max_concurrent_persists_and_applies(self):
+        result = self.service.update_settings({"max_concurrent_downloads": 5})
+        self.assertEqual(self.store.get("max_concurrent_downloads"), "5")
+        self.assertEqual(self.manager.applied_max_concurrent, 5)
+        self.assertEqual(result["max_concurrent_downloads"], 5)
+
+    def test_update_image_threads_persists_and_applies(self):
+        result = self.service.update_settings({"image_threads": 12})
+        self.assertEqual(self.store.get("image_threads"), "12")
+        self.assertEqual(self.manager.applied_image_threads, 12)
+        self.assertEqual(result["image_threads"], 12)
+
+    def test_update_clamps_out_of_range_concurrency(self):
+        # Above the cap clamps down; the stored and applied values are bounded.
+        self.service.update_settings(
+            {"max_concurrent_downloads": 999, "image_threads": 999}
+        )
+        self.assertEqual(self.store.get("max_concurrent_downloads"), "10")
+        self.assertEqual(self.store.get("image_threads"), "50")
 
 
 if __name__ == "__main__":

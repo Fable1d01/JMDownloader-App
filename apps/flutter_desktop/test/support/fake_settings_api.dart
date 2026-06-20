@@ -7,8 +7,16 @@ class FakeSettingsApi implements SettingsApi {
   WorkerSettings current = const WorkerSettings(
     downloadDir: r'D:\JMDownload\downloads',
     defaultOutputFormat: 'images',
+    maxConcurrentDownloads: 3,
+    imageThreads: 30,
   );
-  final List<({String? downloadDir, String? defaultOutputFormat})> updates = [];
+  final List<
+      ({
+        String? downloadDir,
+        String? defaultOutputFormat,
+        int? maxConcurrentDownloads,
+        int? imageThreads,
+      })> updates = [];
 
   @override
   Future<WorkerSettings> getSettings() async => current;
@@ -17,11 +25,21 @@ class FakeSettingsApi implements SettingsApi {
   Future<WorkerSettings> updateSettings({
     String? downloadDir,
     String? defaultOutputFormat,
+    int? maxConcurrentDownloads,
+    int? imageThreads,
   }) async {
-    updates.add((downloadDir: downloadDir, defaultOutputFormat: defaultOutputFormat));
+    updates.add((
+      downloadDir: downloadDir,
+      defaultOutputFormat: defaultOutputFormat,
+      maxConcurrentDownloads: maxConcurrentDownloads,
+      imageThreads: imageThreads,
+    ));
     current = WorkerSettings(
       downloadDir: downloadDir ?? current.downloadDir,
       defaultOutputFormat: defaultOutputFormat ?? current.defaultOutputFormat,
+      maxConcurrentDownloads:
+          maxConcurrentDownloads ?? current.maxConcurrentDownloads,
+      imageThreads: imageThreads ?? current.imageThreads,
     );
     return current;
   }

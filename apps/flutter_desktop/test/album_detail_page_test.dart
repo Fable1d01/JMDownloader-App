@@ -29,26 +29,26 @@ class FakeAlbumApi implements AlbumApi {
 }
 
 void main() {
-  testWidgets('fetches and renders album detail', (tester) async {
+  testWidgets('renders album detail and downloads', (tester) async {
     final controller = AlbumDetailController(api: FakeAlbumApi());
     final downloadApi = FakeDownloadApi();
     final downloadController = DownloadController(api: downloadApi);
+    // The page is pushed after a fetch is already under way, so prime the
+    // controller before pumping rather than typing an id into the page.
+    await controller.fetch('123');
+
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: AlbumDetailPage(
-            controller: controller,
-            downloadController: downloadController,
-          ),
+        home: AlbumDetailPage(
+          controller: controller,
+          downloadController: downloadController,
         ),
       ),
     );
-
-    await tester.enterText(find.byType(TextField), 'JM123');
-    await tester.tap(find.text('查询'));
     await tester.pumpAndSettle();
 
-    expect(find.text('测试标题'), findsOneWidget);
+    // The title shows in both the AppBar and the body headline.
+    expect(find.text('测试标题'), findsNWidgets(2));
     expect(find.text('JM123'), findsOneWidget);
     expect(find.text('第一话'), findsOneWidget);
 

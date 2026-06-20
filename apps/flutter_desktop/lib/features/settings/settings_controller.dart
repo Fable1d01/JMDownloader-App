@@ -7,6 +7,8 @@ abstract class SettingsApi {
   Future<WorkerSettings> updateSettings({
     String? downloadDir,
     String? defaultOutputFormat,
+    int? maxConcurrentDownloads,
+    int? imageThreads,
   });
 }
 
@@ -43,7 +45,12 @@ class SettingsController extends ChangeNotifier {
 
   /// Persists changed settings. Returns true on success so the page can show
   /// a confirmation. Leaves the prior values in place on failure.
-  Future<bool> save({String? downloadDir, String? defaultOutputFormat}) async {
+  Future<bool> save({
+    String? downloadDir,
+    String? defaultOutputFormat,
+    int? maxConcurrentDownloads,
+    int? imageThreads,
+  }) async {
     saving = true;
     errorMessage = '';
     notifyListeners();
@@ -51,6 +58,8 @@ class SettingsController extends ChangeNotifier {
       settings = await _api.updateSettings(
         downloadDir: downloadDir,
         defaultOutputFormat: defaultOutputFormat,
+        maxConcurrentDownloads: maxConcurrentDownloads,
+        imageThreads: imageThreads,
       );
       status = SettingsStatus.loaded;
       saving = false;

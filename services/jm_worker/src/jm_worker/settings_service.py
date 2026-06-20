@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 from jm_worker.downloads import (
+    DEFAULT_IMAGE_THREADS,
+    DEFAULT_MAX_CONCURRENT,
     DEFAULT_OUTPUT_FORMAT,
     OUTPUT_FORMATS,
     DownloadManager,
+    clamp_image_threads,
+    clamp_max_concurrent,
 )
 from jm_worker.errors import WorkerError
 from jm_worker.settings_store import SettingsStore
@@ -13,6 +17,8 @@ from jm_worker.settings_store import SettingsStore
 # current directory and default_output_format falls back to the worker default.
 KEY_DOWNLOAD_DIR = "download_dir"
 KEY_DEFAULT_OUTPUT_FORMAT = "default_output_format"
+KEY_MAX_CONCURRENT = "max_concurrent_downloads"
+KEY_IMAGE_THREADS = "image_threads"
 
 
 class SettingsService:
@@ -27,7 +33,7 @@ class SettingsService:
         self._store = store
         self._manager = download_manager
 
-    def get_settings(self) -> dict[str, str]:
+    def get_settings(self) -> dict[str, object]:
         return {
             KEY_DOWNLOAD_DIR: self._store.get(
                 KEY_DOWNLOAD_DIR, self._manager.download_dir
@@ -35,13 +41,21 @@ class SettingsService:
             KEY_DEFAULT_OUTPUT_FORMAT: self._store.get(
                 KEY_DEFAULT_OUTPUT_FORMAT, DEFAULT_OUTPUT_FORMAT
             ),
+            # Concurrency settings are integers; the manager holds the clamped
+            # live values, so report those rather than the raw stored strings.
+            KEY_MAX_CONCURRENT: self._manager.max_concurrent,
+            KEY_IMAGE_THREADS: self._manager.image_threads,
         }
 
-    def update_settings(self, payload: dict) -> dict[str, str]:
+    def update_settings(self, payload: dict) -> dict[str, object]:
         if KEY_DOWNLOAD_DIR in payload:
             self._set_download_dir(payload[KEY_DOWNLOAD_DIR])
         if KEY_DEFAULT_OUTPUT_FORMAT in payload:
             self._set_default_output_format(payload[KEY_DEFAULT_OUTPUT_FORMAT])
+        if KEY_MAX_CONCURRENT in payload:
+            self._set_max_concurrent(payload[KEY_MAX_CONCURRENT])
+        if KEY_IMAGE_THREADS in payload:
+            self._set_image_threads(payload[KEY_IMAGE_THREADS])
         return self.get_settings()
 
     def _set_download_dir(self, value) -> None:
@@ -68,3 +82,15 @@ class SettingsService:
                 status_code=400,
             )
         self._store.set(KEY_DEFAULT_OUTPUT_FORMAT, output_format)
+
+    def _set_max_concurrent(self, value) -> None:
+        # clamp keeps the value in the supported range; store the clamped int as
+        # a string and apply it live so queued tasks may start immediately.
+        clamped = clamp_max_concurrent(value)
+        self._store.set(KEY_MAX_CONCURRENT, str(clamped))
+        self._manager.set_max_concurrent(clamped)
+
+    def _set_image_threads(self, value) -> None:
+        clamped = clamp_image_threads(value)
+        self._store.set(KEY_IMAGE_THREADS, str(clamped))
+        self._manager.set_image_threads(clamped)

@@ -46,12 +46,14 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
         if path == "/search":
             params = parse_qs(parsed.query)
             query = params.get("query", [""])[0]
+            search_type = params.get("type", ["site"])[0]
             try:
                 page = int(params.get("page", ["1"])[0])
             except (TypeError, ValueError):
                 page = 1
             self._guard(lambda: self._send_json(
-                200, self.server.service.search(query, page).to_dict()
+                200,
+                self.server.service.search(query, page, search_type).to_dict(),
             ))
             return
 

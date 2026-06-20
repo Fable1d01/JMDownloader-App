@@ -4,11 +4,21 @@ import json
 import os
 import sys
 
-from jm_worker.downloads import DEFAULT_DOWNLOAD_DIR, DownloadManager
+from jm_worker.downloads import (
+    DEFAULT_DOWNLOAD_DIR,
+    DEFAULT_IMAGE_THREADS,
+    DEFAULT_MAX_CONCURRENT,
+    DownloadManager,
+)
 from jm_worker.http_app import create_server
 from jm_worker.paths import default_data_dir
 from jm_worker.services import WorkerService
-from jm_worker.settings_service import KEY_DOWNLOAD_DIR, SettingsService
+from jm_worker.settings_service import (
+    KEY_DOWNLOAD_DIR,
+    KEY_IMAGE_THREADS,
+    KEY_MAX_CONCURRENT,
+    SettingsService,
+)
 from jm_worker.settings_store import SettingsStore
 from jm_worker.task_store import TaskStore
 
@@ -48,7 +58,15 @@ def main() -> int:
     # A persisted download_dir overrides the env/default, so a directory chosen
     # in the settings page survives restarts.
     download_dir = settings_store.get(KEY_DOWNLOAD_DIR, download_dir)
-    download_manager = DownloadManager(download_dir=download_dir, store=store)
+    # Restore the persisted concurrency settings so they survive a restart.
+    max_concurrent = settings_store.get(KEY_MAX_CONCURRENT, DEFAULT_MAX_CONCURRENT)
+    image_threads = settings_store.get(KEY_IMAGE_THREADS, DEFAULT_IMAGE_THREADS)
+    download_manager = DownloadManager(
+        download_dir=download_dir,
+        store=store,
+        max_concurrent=max_concurrent,
+        image_threads=image_threads,
+    )
     settings_service = SettingsService(settings_store, download_manager)
     server = create_server(HOST, 0, service, download_manager, settings_service)
     _, port = server.server_address

@@ -135,6 +135,66 @@ class DownloadManagerTest(unittest.TestCase):
 
         self.assertEqual(raised.exception.status_code, 404)
 
+    def test_concurrency_cap_queues_extra_tasks(self):
+        # Each task blocks on its own gate keyed by album id, so the second can
+        # be held in "running" long enough to observe rather than racing to
+        # completion the moment the first frees its slot.
+        gates = {album: threading.Event() for album in ("111", "222")}
+
+        def runner(spec, sink, cancel_event):
+            gates[spec.album_id].wait(timeout=2)
+
+        manager = DownloadManager(runner=runner, max_concurrent=1)
+        first = manager.create_download("111")
+        second = manager.create_download("222")
+
+        # Only one slot: the first runs, the second waits in the queue.
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(first.task_id).status == "running")
+        )
+        self.assertEqual(manager.get_task(second.task_id).status, "queued")
+
+        # Releasing the first frees the slot so the second starts running.
+        gates["111"].set()
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(second.task_id).status == "running")
+        )
+        gates["222"].set()
+
+    def test_image_threads_passed_to_runner(self):
+        captured = {}
+
+        def runner(spec, sink, cancel_event):
+            captured["threads"] = spec.image_threads
+
+        manager = DownloadManager(runner=runner, image_threads=12)
+        manager.create_download("123")
+
+        self.assertTrue(_wait_for(lambda: "threads" in captured))
+        self.assertEqual(captured["threads"], 12)
+
+    def test_cancel_queued_task_finishes_without_running(self):
+        release = threading.Event()
+
+        def runner(spec, sink, cancel_event):
+            release.wait(timeout=2)
+
+        manager = DownloadManager(runner=runner, max_concurrent=1)
+        running = manager.create_download("111")
+        queued = manager.create_download("222")
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(running.task_id).status == "running")
+        )
+        self.assertEqual(manager.get_task(queued.task_id).status, "queued")
+
+        # Cancelling a still-queued task must resolve it to "cancelled" without
+        # ever invoking the runner or consuming the busy slot.
+        manager.cancel_task(queued.task_id)
+        release.set()
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(queued.task_id).status == "cancelled")
+        )
+
 
 class _FakeOption:
     """Stands in for JmOption.plugins for output-format mapping tests."""

@@ -95,9 +95,15 @@ class WorkerApiClient
   }
 
   @override
-  Future<SearchResultPage> search(String query, {int page = 1}) async {
+  Future<SearchResultPage> search(
+    String query, {
+    int page = 1,
+    SearchType type = SearchType.site,
+  }) async {
     final encoded = Uri.encodeQueryComponent(query);
-    final json = await _getJson('/search?query=$encoded&page=$page');
+    final json = await _getJson(
+      '/search?query=$encoded&page=$page&type=${type.wire}',
+    );
     return SearchResultPage.fromJson(json);
   }
 
@@ -110,6 +116,8 @@ class WorkerApiClient
   Future<WorkerSettings> updateSettings({
     String? downloadDir,
     String? defaultOutputFormat,
+    int? maxConcurrentDownloads,
+    int? imageThreads,
   }) async {
     final body = <String, Object?>{};
     if (downloadDir != null) {
@@ -117,6 +125,12 @@ class WorkerApiClient
     }
     if (defaultOutputFormat != null) {
       body['default_output_format'] = defaultOutputFormat;
+    }
+    if (maxConcurrentDownloads != null) {
+      body['max_concurrent_downloads'] = maxConcurrentDownloads;
+    }
+    if (imageThreads != null) {
+      body['image_threads'] = imageThreads;
     }
     return WorkerSettings.fromJson(await _sendJson('PUT', '/settings', body));
   }

@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../download/download_controller.dart';
 import 'album_detail_controller.dart';
 
+/// Album detail and download view. Reached by tapping a search result (or
+/// submitting a JM number); the controller is already fetching the album when
+/// this page is pushed, so there is no id input here.
 class AlbumDetailPage extends StatefulWidget {
   const AlbumDetailPage({
     super.key,
@@ -23,7 +26,6 @@ class AlbumDetailPage extends StatefulWidget {
 }
 
 class _AlbumDetailPageState extends State<AlbumDetailPage> {
-  final TextEditingController _textController = TextEditingController();
   final Set<String> _selected = {};
   String _selectionAlbumId = '';
   late String _outputFormat = widget.initialOutputFormat;
@@ -37,7 +39,6 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
-    _textController.dispose();
     super.dispose();
   }
 
@@ -49,16 +50,6 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
       _selected.clear();
     }
     setState(() {});
-  }
-
-  Future<void> _fetchFromInput() async {
-    await widget.controller.fetch(_textController.text);
-    if (!mounted) {
-      return;
-    }
-    if (widget.controller.status == AlbumDetailStatus.loaded) {
-      _textController.clear();
-    }
   }
 
   Future<void> _download({required List<String> photoIds}) async {
@@ -86,109 +77,90 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
     final controller = widget.controller;
     final album = controller.album;
 
-    return Material(
-      color: Colors.transparent,
-      child: Padding(
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(album?.title ?? '本子详情'),
+      ),
+      body: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _textController,
-                  decoration: const InputDecoration(
-                    labelText: 'JM ID',
-                    border: OutlineInputBorder(),
-                  ),
-                  onSubmitted: (_) => _fetchFromInput(),
-                ),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (controller.status == AlbumDetailStatus.loading)
+              const LinearProgressIndicator(),
+            if (controller.status == AlbumDetailStatus.failed)
+              Text(
+                controller.errorMessage,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-              const SizedBox(width: 12),
-              FilledButton(
-                onPressed: controller.status == AlbumDetailStatus.loading
-                    ? null
-                    : _fetchFromInput,
-                child: const Text('查询'),
+            if (album != null) ...[
+              Text(album.title,
+                  style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 8),
+              Text('JM${album.albumId}'),
+              const SizedBox(height: 8),
+              Text('页数：${album.pageCount}'),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => _download(photoIds: const []),
+                    icon: const Icon(Icons.download),
+                    label: const Text('下载全部'),
+                  ),
+                  const SizedBox(width: 12),
+                  OutlinedButton.icon(
+                    onPressed: _selected.isEmpty
+                        ? null
+                        : () => _download(photoIds: _selected.toList()),
+                    icon: const Icon(Icons.download_for_offline_outlined),
+                    label: Text('下载选中 (${_selected.length})'),
+                  ),
+                  const SizedBox(width: 12),
+                  DropdownButton<String>(
+                    value: _outputFormat,
+                    onChanged: (value) {
+                      if (value != null) {
+                        setState(() => _outputFormat = value);
+                      }
+                    },
+                    items: const [
+                      DropdownMenuItem(value: 'images', child: Text('图片')),
+                      DropdownMenuItem(value: 'pdf', child: Text('PDF')),
+                      DropdownMenuItem(value: 'zip', child: Text('ZIP')),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text('章节', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: album.episodes.length,
+                  itemBuilder: (context, index) {
+                    final episode = album.episodes[index];
+                    final selected = _selected.contains(episode.photoId);
+                    return CheckboxListTile(
+                      dense: true,
+                      value: selected,
+                      onChanged: (checked) {
+                        setState(() {
+                          if (checked ?? false) {
+                            _selected.add(episode.photoId);
+                          } else {
+                            _selected.remove(episode.photoId);
+                          }
+                        });
+                      },
+                      title: Text(episode.title),
+                      subtitle: Text('photo ${episode.photoId}'),
+                    );
+                  },
+                ),
               ),
             ],
-          ),
-          const SizedBox(height: 24),
-          if (controller.status == AlbumDetailStatus.loading)
-            const LinearProgressIndicator(),
-          if (controller.status == AlbumDetailStatus.failed)
-            Text(
-              controller.errorMessage,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          if (album != null) ...[
-            Text(album.title, style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            Text('JM${album.albumId}'),
-            const SizedBox(height: 8),
-            Text('页数：${album.pageCount}'),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                FilledButton.icon(
-                  onPressed: () => _download(photoIds: const []),
-                  icon: const Icon(Icons.download),
-                  label: const Text('下载全部'),
-                ),
-                const SizedBox(width: 12),
-                OutlinedButton.icon(
-                  onPressed: _selected.isEmpty
-                      ? null
-                      : () => _download(photoIds: _selected.toList()),
-                  icon: const Icon(Icons.download_for_offline_outlined),
-                  label: Text('下载选中 (${_selected.length})'),
-                ),
-                const SizedBox(width: 12),
-                DropdownButton<String>(
-                  value: _outputFormat,
-                  onChanged: (value) {
-                    if (value != null) {
-                      setState(() => _outputFormat = value);
-                    }
-                  },
-                  items: const [
-                    DropdownMenuItem(value: 'images', child: Text('图片')),
-                    DropdownMenuItem(value: 'pdf', child: Text('PDF')),
-                    DropdownMenuItem(value: 'zip', child: Text('ZIP')),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Text('章节', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Expanded(
-              child: ListView.builder(
-                itemCount: album.episodes.length,
-                itemBuilder: (context, index) {
-                  final episode = album.episodes[index];
-                  final selected = _selected.contains(episode.photoId);
-                  return CheckboxListTile(
-                    dense: true,
-                    value: selected,
-                    onChanged: (checked) {
-                      setState(() {
-                        if (checked ?? false) {
-                          _selected.add(episode.photoId);
-                        } else {
-                          _selected.remove(episode.photoId);
-                        }
-                      });
-                    },
-                    title: Text(episode.title),
-                    subtitle: Text('photo ${episode.photoId}'),
-                  );
-                },
-              ),
-            ),
           ],
-        ],
         ),
       ),
     );

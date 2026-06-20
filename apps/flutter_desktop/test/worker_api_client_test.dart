@@ -101,7 +101,7 @@ void main() {
     final SearchResultPage page = await client.search('全彩', page: 2);
 
     expect(log.single.method, 'GET');
-    expect(log.single.path, '/search?query=%E5%85%A8%E5%BD%A9&page=2');
+    expect(log.single.path, '/search?query=%E5%85%A8%E5%BD%A9&page=2&type=site');
     expect(page.total, 1);
     expect(page.pageCount, 3);
     expect(page.results.single.albumId, '123');

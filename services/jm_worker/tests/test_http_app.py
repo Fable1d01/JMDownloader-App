@@ -32,8 +32,8 @@ class FakeService:
             episodes=[],
         )
 
-    def search(self, query, page=1):
-        self.searched = (query, page)
+    def search(self, query, page=1, search_type="site"):
+        self.searched = (query, page, search_type)
         return SearchResponse(
             query=query,
             page=page,
@@ -173,16 +173,22 @@ class HttpAppTest(unittest.TestCase):
         status, body = self.get_json("/search?query=%E5%85%A8%E5%BD%A9&page=2")
 
         self.assertEqual(status, 200)
-        self.assertEqual(self.service.searched, ("全彩", 2))
+        self.assertEqual(self.service.searched, ("全彩", 2, "site"))
         self.assertEqual(body["total"], 1)
         self.assertEqual(body["results"][0]["album_id"], "123")
         self.assertEqual(body["results"][0]["tags"], ["全彩"])
+
+    def test_search_passes_type(self):
+        status, _ = self.get_json("/search?query=test&type=author")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(self.service.searched, ("test", 1, "author"))
 
     def test_search_defaults_page_to_one(self):
         status, _ = self.get_json("/search?query=test")
 
         self.assertEqual(status, 200)
-        self.assertEqual(self.service.searched, ("test", 1))
+        self.assertEqual(self.service.searched, ("test", 1, "site"))
 
     def test_get_settings(self):
         status, body = self.get_json("/settings")

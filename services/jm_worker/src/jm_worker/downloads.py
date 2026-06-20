@@ -20,6 +20,35 @@ DEFAULT_DOWNLOAD_DIR = default_download_dir()
 OUTPUT_FORMATS = ("images", "pdf", "zip")
 DEFAULT_OUTPUT_FORMAT = "images"
 
+# How many download tasks may run at once. Extra tasks stay "queued" until a
+# slot frees. 1..10 keeps the bound sane for a desktop app.
+DEFAULT_MAX_CONCURRENT = 3
+MIN_MAX_CONCURRENT = 1
+MAX_MAX_CONCURRENT = 10
+
+# Parallel image downloads inside a single task. This is the closest jmcomic
+# offers to a "speed" control: higher = faster but heavier on bandwidth/CPU.
+# Mirrors jmcomic's own default of 30.
+DEFAULT_IMAGE_THREADS = 30
+MIN_IMAGE_THREADS = 1
+MAX_IMAGE_THREADS = 50
+
+
+def clamp_max_concurrent(value) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_MAX_CONCURRENT
+    return max(MIN_MAX_CONCURRENT, min(MAX_MAX_CONCURRENT, number))
+
+
+def clamp_image_threads(value) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_IMAGE_THREADS
+    return max(MIN_IMAGE_THREADS, min(MAX_IMAGE_THREADS, number))
+
 
 class DownloadCancelled(Exception):
     """Raised inside jmcomic hooks to abort an in-progress download."""
@@ -31,6 +60,7 @@ class DownloadSpec:
     photo_ids: list[str]
     download_dir: str
     output_format: str = DEFAULT_OUTPUT_FORMAT
+    image_threads: int = DEFAULT_IMAGE_THREADS
 
 
 class _TaskState:
@@ -183,6 +213,10 @@ def _default_download_runner(spec: DownloadSpec, sink: ProgressSink, cancel_even
 
     option = jmcomic.JmOption.default()
     option.dir_rule.base_dir = spec.download_dir
+    # The closest thing jmcomic has to a speed control: the number of images
+    # fetched in parallel within a task. Higher = faster but heavier on
+    # bandwidth/CPU. jmcomic reads this from download.threading.image.
+    option.download.threading.image = spec.image_threads
 
     by_photo = bool(spec.photo_ids)
     _apply_output_format(option, spec.output_format, by_photo, spec.download_dir)
@@ -206,6 +240,8 @@ class DownloadManager:
         download_dir: str | None = None,
         runner: DownloadRunner | None = None,
         store=None,
+        max_concurrent: int = DEFAULT_MAX_CONCURRENT,
+        image_threads: int = DEFAULT_IMAGE_THREADS,
     ) -> None:
         self._download_dir = os.path.abspath(download_dir or DEFAULT_DOWNLOAD_DIR)
         self._runner = runner or _default_download_runner
@@ -213,11 +249,38 @@ class DownloadManager:
         self._tasks: dict[str, _TaskState] = {}
         self._lock = threading.Lock()
         self._counter = self._initial_counter()
+        self._max_concurrent = clamp_max_concurrent(max_concurrent)
+        self._image_threads = clamp_image_threads(image_threads)
+        # FIFO of task ids waiting for a slot, plus the count of tasks currently
+        # occupying one. The gate keeps at most _max_concurrent tasks running.
+        self._queue: list[str] = []
+        self._running = 0
 
     @property
     def download_dir(self) -> str:
         with self._lock:
             return self._download_dir
+
+    @property
+    def max_concurrent(self) -> int:
+        with self._lock:
+            return self._max_concurrent
+
+    @property
+    def image_threads(self) -> int:
+        with self._lock:
+            return self._image_threads
+
+    def set_max_concurrent(self, value) -> None:
+        # Raising the cap may free slots for queued tasks, so pump afterwards.
+        with self._lock:
+            self._max_concurrent = clamp_max_concurrent(value)
+        self._pump()
+
+    def set_image_threads(self, value) -> None:
+        # New downloads pick up the change; in-flight tasks keep their threads.
+        with self._lock:
+            self._image_threads = clamp_image_threads(value)
 
     def set_download_dir(self, download_dir: str) -> None:
         # New downloads pick up the change immediately; tasks already created
@@ -267,7 +330,7 @@ class DownloadManager:
 
         self._persist(task)
 
-        self._start_thread(task)
+        self._enqueue(task_id)
         return task.snapshot()
 
     @staticmethod
@@ -283,12 +346,43 @@ class DownloadManager:
             )
         return value
 
+    def _enqueue(self, task_id: str) -> None:
+        # Append to the waiting queue and start as many tasks as the concurrency
+        # cap allows. A task stays "queued" until a slot frees.
+        with self._lock:
+            self._queue.append(task_id)
+        self._pump()
+
+    def _pump(self) -> None:
+        # Start queued tasks while slots remain. A task cancelled before it ever
+        # ran is finished here without consuming a slot.
+        to_start: list[_TaskState] = []
+        to_cancel: list[_TaskState] = []
+        with self._lock:
+            while self._queue and self._running < self._max_concurrent:
+                task_id = self._queue.pop(0)
+                task = self._tasks.get(task_id)
+                if task is None:
+                    continue
+                if task.cancel_event.is_set():
+                    to_cancel.append(task)
+                    continue
+                self._running += 1
+                to_start.append(task)
+        for task in to_cancel:
+            self._finish(task, "cancelled")
+        for task in to_start:
+            self._start_thread(task)
+
     def _start_thread(self, task: _TaskState) -> None:
+        with self._lock:
+            image_threads = self._image_threads
         spec = DownloadSpec(
             album_id=task.album_id,
             photo_ids=list(task.photo_ids),
             download_dir=task.output_dir,
             output_format=task.output_format,
+            image_threads=image_threads,
         )
         thread = threading.Thread(target=self._run, args=(task, spec), daemon=True)
         thread.start()
@@ -305,6 +399,12 @@ class DownloadManager:
             self._finish(task, "failed", str(exc))
         else:
             self._finish(task, "completed")
+        finally:
+            # Free the slot and let any waiting task take it.
+            with self._lock:
+                if self._running > 0:
+                    self._running -= 1
+            self._pump()
 
     def _finish(self, task: _TaskState, status: str, error: str = "") -> None:
         with task.lock:
@@ -376,7 +476,7 @@ class DownloadManager:
 
         task.reset_for_retry()
         self._persist(task)
-        self._start_thread(task)
+        self._enqueue(task_id)
         return task.snapshot()
 
     # Tasks in these states have stopped running and are safe to delete.

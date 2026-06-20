@@ -4,12 +4,16 @@ import 'package:flutter_desktop/features/search/search_controller.dart';
 /// Minimal [SearchApi] for widget tests: returns a fixed result page and
 /// records the queries it was asked for.
 class FakeSearchApi implements SearchApi {
-  final List<({String query, int page})> queries = [];
+  final List<({String query, int page, SearchType type})> queries = [];
   SearchResultPage Function(String query, int page)? responder;
 
   @override
-  Future<SearchResultPage> search(String query, {int page = 1}) async {
-    queries.add((query: query, page: page));
+  Future<SearchResultPage> search(
+    String query, {
+    int page = 1,
+    SearchType type = SearchType.site,
+  }) async {
+    queries.add((query: query, page: page, type: type));
     final build = responder;
     if (build != null) {
       return build(query, page);

@@ -34,8 +34,8 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    // Rebuild when settings load so the ID Detail dropdown picks up the saved
-    // default format even if the user never opens the Settings page.
+    // Rebuild when settings load so the detail page's format dropdown picks up
+    // the saved default even if the user never opens the Settings page.
     widget.settingsController.addListener(_onSettingsChanged);
   }
 
@@ -47,11 +47,21 @@ class _AppShellState extends State<AppShell> {
 
   void _onSettingsChanged() => setState(() {});
 
-  /// Switches to the ID Detail page and loads the album. Used when a search
-  /// result is tapped so the user lands on the familiar download view.
+  /// Fetches the album and pushes the detail page. Invoked when a search result
+  /// is tapped or a JM number is submitted on the search page.
   void _openAlbum(String albumId) {
     widget.albumDetailController.fetch(albumId);
-    setState(() => _selectedIndex = 0);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AlbumDetailPage(
+          controller: widget.albumDetailController,
+          downloadController: widget.downloadController,
+          initialOutputFormat:
+              widget.settingsController.settings?.defaultOutputFormat ??
+                  'images',
+        ),
+      ),
+    );
   }
 
   @override
@@ -64,11 +74,6 @@ class _AppShellState extends State<AppShell> {
             onDestinationSelected: (index) =>
                 setState(() => _selectedIndex = index),
             destinations: const [
-              NavigationRailDestination(
-                icon: Icon(Icons.article_outlined),
-                selectedIcon: Icon(Icons.article),
-                label: Text('ID Detail'),
-              ),
               NavigationRailDestination(
                 icon: Icon(Icons.search),
                 label: Text('Search'),
@@ -97,23 +102,15 @@ class _AppShellState extends State<AppShell> {
   Widget _buildBody() {
     switch (_selectedIndex) {
       case 0:
-        return AlbumDetailPage(
-          controller: widget.albumDetailController,
-          downloadController: widget.downloadController,
-          initialOutputFormat:
-              widget.settingsController.settings?.defaultOutputFormat ??
-                  'images',
-        );
-      case 1:
         return SearchPage(
           controller: widget.searchController,
           onOpenAlbum: _openAlbum,
         );
-      case 2:
+      case 1:
         return QueuePage(controller: widget.downloadController);
-      case 3:
+      case 2:
         return HistoryPage(controller: widget.downloadController);
-      case 4:
+      case 3:
         return SettingsPage(controller: widget.settingsController);
       default:
         return const Center(child: Text('敬请期待'));

@@ -12,6 +12,7 @@ class FakeClient:
         self.search_exc = search_exc
         self.requested_album_id = None
         self.searched = None
+        self.search_method = None
 
     def get_album_detail(self, album_id):
         self.requested_album_id = album_id
@@ -19,11 +20,24 @@ class FakeClient:
             raise self.exc
         return self.album
 
-    def search_site(self, query, page=1):
+    def _record_search(self, method, query, page):
+        self.search_method = method
         self.searched = (query, page)
         if self.search_exc is not None:
             raise self.search_exc
         return self.search_page
+
+    def search_site(self, query, page=1):
+        return self._record_search("site", query, page)
+
+    def search_work(self, query, page=1):
+        return self._record_search("work", query, page)
+
+    def search_author(self, query, page=1):
+        return self._record_search("author", query, page)
+
+    def search_tag(self, query, page=1):
+        return self._record_search("tag", query, page)
 
 
 class FakeSearchPage:
@@ -138,6 +152,40 @@ class WorkerSearchTest(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 502)
         self.assertTrue(raised.exception.retryable)
         self.assertIn("boom", raised.exception.detail)
+
+    def test_search_type_routes_to_matching_client_method(self):
+        for search_type, expected in [
+            ("site", "site"),
+            ("work", "work"),
+            ("author", "author"),
+            ("tag", "tag"),
+        ]:
+            page = FakeSearchPage(content=[], total=0, page_count=1)
+            fake_client = FakeClient(search_page=page)
+            service = WorkerService(client_factory=lambda c=fake_client: c)
+
+            service.search("关键词", page=1, search_type=search_type)
+
+            self.assertEqual(fake_client.search_method, expected)
+
+    def test_search_defaults_to_site_type(self):
+        page = FakeSearchPage(content=[], total=0, page_count=1)
+        fake_client = FakeClient(search_page=page)
+        service = WorkerService(client_factory=lambda: fake_client)
+
+        service.search("关键词")
+
+        self.assertEqual(fake_client.search_method, "site")
+
+    def test_search_rejects_unknown_type(self):
+        service = WorkerService(client_factory=lambda: FakeClient())
+
+        with self.assertRaises(WorkerError) as raised:
+            service.search("关键词", page=1, search_type="actor")
+
+        self.assertEqual(raised.exception.code, "invalid_search_type")
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertFalse(raised.exception.retryable)
 
 
 if __name__ == "__main__":
