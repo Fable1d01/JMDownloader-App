@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_desktop/features/search/models.dart';
-import 'package:flutter_desktop/features/search/search_controller.dart';
-import 'package:flutter_desktop/features/search/search_page.dart';
+import 'package:jmdownloader_app/features/search/models.dart';
+import 'package:jmdownloader_app/features/search/search_controller.dart';
+import 'package:jmdownloader_app/features/search/search_page.dart';
 
 import 'support/fake_search_api.dart';
 
@@ -21,8 +21,8 @@ void main() {
 
     await tester.enterText(find.byType(TextField), '全彩');
     await tester.tap(find.text('搜索'));
-    await tester.pump(); // loading
-    await tester.pump(); // loaded
+    await tester.pump(); // 加载中
+    await tester.pump(); // 加载完成
 
     expect(api.queries.single.query, '全彩');
     expect(find.text('搜索结果'), findsOneWidget);

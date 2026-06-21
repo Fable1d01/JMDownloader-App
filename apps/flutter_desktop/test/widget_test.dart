@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_desktop/app/app_shell.dart';
-import 'package:flutter_desktop/features/album_detail/album_detail_controller.dart';
-import 'package:flutter_desktop/features/album_detail/models.dart';
-import 'package:flutter_desktop/features/download/download_controller.dart';
-import 'package:flutter_desktop/features/search/search_controller.dart';
-import 'package:flutter_desktop/features/settings/settings_controller.dart';
+import 'package:jmdownloader_app/app/app_shell.dart';
+import 'package:jmdownloader_app/features/album_detail/album_detail_controller.dart';
+import 'package:jmdownloader_app/features/album_detail/models.dart';
+import 'package:jmdownloader_app/features/download/download_controller.dart';
+import 'package:jmdownloader_app/features/search/search_controller.dart';
+import 'package:jmdownloader_app/features/settings/settings_controller.dart';
 
 import 'support/fake_download_api.dart';
 import 'support/fake_search_api.dart';
@@ -31,7 +31,7 @@ class SmokeAlbumApi implements AlbumApi {
 }
 
 void main() {
-  testWidgets('renders JM Helper app shell', (WidgetTester tester) async {
+  testWidgets('renders JMDownloader app shell', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: AppShell(
@@ -47,7 +47,7 @@ void main() {
     expect(find.text('Queue'), findsOneWidget);
     expect(find.text('History'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
-    // Search is the entry page; its filter chips and search button are present.
+    // Search 是入口页；它的筛选 chip 和搜索按钮都应当存在。
     expect(find.text('搜索'), findsOneWidget);
     expect(find.text('综合'), findsOneWidget);
   });

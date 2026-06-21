@@ -36,11 +36,11 @@ class _JmHelperBootstrapState extends State<JmHelperBootstrap> {
       arguments: launch.arguments,
       workingDirectory: launch.workingDirectory,
     );
-    // Stop the worker the moment the app is told to exit or is detached. The
-    // root widget's dispose() is not reliably called when a desktop window
-    // closes, so this listener — not dispose — is the primary fast-path kill.
-    // The worker also watches its stdin and exits on its own if this never
-    // fires (crash/force-kill), so it can never linger as an orphan.
+    // app 一被通知退出或进入 detached 状态，就立刻停掉 worker。
+    // 桌面窗口关闭时，根 widget 的 dispose() 不一定会被可靠调用，
+    // 所以这个 listener（而非 dispose）才是主要的快速终止路径。
+    // worker 同时也会盯着自己的 stdin，万一这里从未触发（崩溃/强杀），
+    // 它也会自行退出，绝不会残留成孤儿进程。
     _lifecycleListener = AppLifecycleListener(
       onExitRequested: _onExitRequested,
       onDetach: _workerProcess.stop,
@@ -77,7 +77,7 @@ class _JmHelperBootstrapState extends State<JmHelperBootstrap> {
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return MaterialApp(
-            title: 'JM Helper',
+            title: 'JMDownloader',
             theme: ThemeData(useMaterial3: true),
             home: Scaffold(
               body: Center(
@@ -88,7 +88,7 @@ class _JmHelperBootstrapState extends State<JmHelperBootstrap> {
         }
         if (!snapshot.hasData) {
           return MaterialApp(
-            title: 'JM Helper',
+            title: 'JMDownloader',
             theme: ThemeData(useMaterial3: true),
             home: const Scaffold(
               body: Center(child: CircularProgressIndicator()),
@@ -123,10 +123,10 @@ class _JmHelperAppState extends State<JmHelperApp> {
     _downloadController = DownloadController(api: widget.apiClient);
     _searchController = SearchResultsController(api: widget.apiClient);
     _settingsController = SettingsController(api: widget.apiClient);
-    // Populate the queue with persisted history and resume active tasks.
+    // 用已持久化的历史填充队列，并恢复进行中的任务。
     _downloadController.loadHistory();
-    // Load settings up front so the saved default format is ready for the
-    // ID Detail dropdown before the user visits the Settings page.
+    // 提前加载设置，这样在用户打开设置页之前，
+    // 已保存的默认格式就已经准备好供详情页下拉框使用。
     _settingsController.load();
   }
 
@@ -142,7 +142,7 @@ class _JmHelperAppState extends State<JmHelperApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'JM Helper',
+      title: 'JMDownloader',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         useMaterial3: true,

@@ -34,8 +34,8 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    // Rebuild when settings load so the detail page's format dropdown picks up
-    // the saved default even if the user never opens the Settings page.
+    // 设置加载完成后重新构建，让详情页的格式下拉框能用上
+    // 已保存的默认值，即便用户从未打开过设置页。
     widget.settingsController.addListener(_onSettingsChanged);
   }
 
@@ -47,8 +47,7 @@ class _AppShellState extends State<AppShell> {
 
   void _onSettingsChanged() => setState(() {});
 
-  /// Fetches the album and pushes the detail page. Invoked when a search result
-  /// is tapped or a JM number is submitted on the search page.
+  /// 拉取本子并跳转到详情页。在点击搜索结果（或提交 JM 号）时调用。
   void _openAlbum(String albumId) {
     widget.albumDetailController.fetch(albumId);
     Navigator.of(context).push(
@@ -59,6 +58,8 @@ class _AppShellState extends State<AppShell> {
           initialOutputFormat:
               widget.settingsController.settings?.defaultOutputFormat ??
                   'images',
+          initialMerge:
+              widget.settingsController.settings?.defaultMerge ?? false,
         ),
       ),
     );

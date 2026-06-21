@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_desktop/features/album_detail/album_detail_controller.dart';
-import 'package:flutter_desktop/features/album_detail/album_detail_page.dart';
-import 'package:flutter_desktop/features/album_detail/models.dart';
-import 'package:flutter_desktop/features/download/download_controller.dart';
+import 'package:jmdownloader_app/features/album_detail/album_detail_controller.dart';
+import 'package:jmdownloader_app/features/album_detail/album_detail_page.dart';
+import 'package:jmdownloader_app/features/album_detail/models.dart';
+import 'package:jmdownloader_app/features/download/download_controller.dart';
 
 import 'support/fake_download_api.dart';
 
@@ -33,8 +33,8 @@ void main() {
     final controller = AlbumDetailController(api: FakeAlbumApi());
     final downloadApi = FakeDownloadApi();
     final downloadController = DownloadController(api: downloadApi);
-    // The page is pushed after a fetch is already under way, so prime the
-    // controller before pumping rather than typing an id into the page.
+    // 页面是在 fetch 已经进行时才推入的，所以先预热
+    // controller，而不是在页面里输入 id。
     await controller.fetch('123');
 
     await tester.pumpWidget(
@@ -47,7 +47,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // The title shows in both the AppBar and the body headline.
+    // 标题同时显示在 AppBar 和正文标题中。
     expect(find.text('测试标题'), findsNWidgets(2));
     expect(find.text('JM123'), findsOneWidget);
     expect(find.text('第一话'), findsOneWidget);

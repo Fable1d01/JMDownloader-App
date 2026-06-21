@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_desktop/features/album_detail/models.dart';
-import 'package:flutter_desktop/features/download/download_controller.dart';
+import 'package:jmdownloader_app/features/album_detail/models.dart';
+import 'package:jmdownloader_app/features/download/download_controller.dart';
 
 import 'support/fake_download_api.dart';
 
@@ -56,11 +56,44 @@ void main() {
     final controller = DownloadController(api: api);
     await controller.loadHistory();
 
-    // FakeDownloadApi.clearHistory reports only task-1 was removed.
+    // FakeDownloadApi.clearHistory 只报告 task-1 被移除。
     await controller.clearHistory();
 
     expect(api.cleared, isTrue);
     expect(controller.tasks.map((t) => t.taskId), ['task-2']);
+  });
+
+  test('startDownload forwards the merge flag to the api', () async {
+    final api = FakeDownloadApi();
+    final controller = DownloadController(api: api);
+
+    await controller.startDownload('123', output: 'pdf', merge: true);
+
+    expect(api.created.single.merge, isTrue);
+    expect(api.created.single.output, 'pdf');
+  });
+
+  test('redownload of a completed task re-runs with the same packaging',
+      () async {
+    final api = FakeDownloadApi();
+    final controller = DownloadController(api: api);
+    final completed = DownloadTask(
+      taskId: 'task-1',
+      albumId: '123',
+      photoIds: const ['456'],
+      status: 'completed',
+      downloaded: 1,
+      total: 1,
+      error: '',
+      outputFormat: 'zip',
+      merge: true,
+    );
+
+    await controller.redownload(completed);
+
+    expect(api.created.single.output, 'zip');
+    expect(api.created.single.merge, isTrue);
+    expect(api.created.single.photoIds, ['456']);
   });
 
   test('a failed action records lastError', () async {
@@ -83,8 +116,8 @@ void main() {
     await controller.retry('task-1');
     expect(controller.lastError, isNotEmpty);
 
-    // The next retry succeeds and must wipe the stale error so the UI
-    // does not report a phantom failure.
+    // 下一次 retry 成功后必须清掉这个过期错误，避免 UI
+    // 报出一个并不存在的失败。
     await controller.retry('task-1');
 
     expect(controller.lastError, isEmpty);

@@ -9,6 +9,7 @@ abstract class DownloadApi {
     String albumId,
     List<String> photoIds, {
     String output,
+    bool? merge,
   });
   Future<DownloadTask> getDownload(String taskId);
   Future<List<DownloadTask>> listDownloads();
@@ -18,8 +19,8 @@ abstract class DownloadApi {
   Future<List<String>> clearHistory();
 }
 
-/// Owns the list of download tasks and polls the worker for progress until
-/// each task reaches a terminal state.
+/// 持有下载任务列表，并轮询 worker 获取进度，直到
+/// 每个任务进入终态。
 class DownloadController extends ChangeNotifier {
   DownloadController({
     required DownloadApi api,
@@ -35,16 +36,16 @@ class DownloadController extends ChangeNotifier {
 
   List<DownloadTask> get tasks => List.unmodifiable(_tasks);
 
-  /// Tasks still queued or running; shown on the Queue page.
+  /// 仍在排队或运行中的任务；显示在队列页。
   List<DownloadTask> get activeTasks =>
       _tasks.where((t) => !t.isTerminal).toList(growable: false);
 
-  /// Tasks that have finished (completed/failed/cancelled); shown on History.
+  /// 已结束的任务（已完成/失败/已取消）；显示在历史页。
   List<DownloadTask> get historyTasks =>
       _tasks.where((t) => t.isTerminal).toList(growable: false);
 
-  /// Loads persisted task history from the worker and resumes polling any
-  /// tasks that are still active. Call once after the worker is ready.
+  /// 从 worker 加载已持久化的任务历史，并对仍处于活动状态的任务
+  /// 恢复轮询。worker 就绪后调用一次。
   Future<void> loadHistory() async {
     try {
       final tasks = await _api.listDownloads();
@@ -67,10 +68,16 @@ class DownloadController extends ChangeNotifier {
     String albumId, {
     List<String> photoIds = const [],
     String output = 'images',
+    bool? merge,
   }) async {
     lastError = '';
     try {
-      final task = await _api.createDownload(albumId, photoIds, output: output);
+      final task = await _api.createDownload(
+        albumId,
+        photoIds,
+        output: output,
+        merge: merge,
+      );
       _tasks.insert(0, task);
       notifyListeners();
       if (!task.isTerminal) {
@@ -106,9 +113,9 @@ class DownloadController extends ChangeNotifier {
     }
   }
 
-  /// Re-runs a finished task. A failed/cancelled task resumes in place via
-  /// retry; a completed task is re-queued as a fresh download since the worker
-  /// only allows retrying failed or cancelled tasks.
+  /// 重新执行一个已结束的任务。失败/已取消的任务通过 retry 原地恢复；
+  /// 已完成的任务会作为全新下载重新入队，因为 worker 只允许重试
+  /// 失败或已取消的任务。
   Future<void> redownload(DownloadTask task) async {
     if (task.status == 'failed' || task.status == 'cancelled') {
       await retry(task.taskId);
@@ -117,12 +124,13 @@ class DownloadController extends ChangeNotifier {
         task.albumId,
         photoIds: task.photoIds,
         output: task.outputFormat,
+        merge: task.merge,
       );
     }
   }
 
-  /// Removes a single terminal task from the worker and the local list. The
-  /// worker rejects deleting an active task, so any error is surfaced as-is.
+  /// 从 worker 和本地列表中移除单个已结束的任务。worker 会拒绝删除
+  /// 活动中的任务，因此任何错误都会原样透出。
   Future<void> deleteTask(String taskId) async {
     lastError = '';
     try {
@@ -136,8 +144,8 @@ class DownloadController extends ChangeNotifier {
     }
   }
 
-  /// Clears every terminal task. The worker returns the ids it removed; active
-  /// tasks stay in place both server-side and locally.
+  /// 清空所有已结束的任务。worker 会返回它移除的 id；活动中的任务
+  /// 在服务端和本地都保持不变。
   Future<void> clearHistory() async {
     lastError = '';
     try {
@@ -161,7 +169,7 @@ class DownloadController extends ChangeNotifier {
           _pollers.remove(taskId);
         }
       } catch (_) {
-        // Transient errors are tolerated; the next tick retries.
+        // 容忍瞬时错误；下一次 tick 会重试。
       }
     });
   }

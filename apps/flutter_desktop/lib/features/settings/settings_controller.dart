@@ -9,6 +9,8 @@ abstract class SettingsApi {
     String? defaultOutputFormat,
     int? maxConcurrentDownloads,
     int? imageThreads,
+    String? imageFormat,
+    bool? defaultMerge,
   });
 }
 
@@ -43,13 +45,15 @@ class SettingsController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Persists changed settings. Returns true on success so the page can show
-  /// a confirmation. Leaves the prior values in place on failure.
+  /// 持久化已修改的设置。成功时返回 true，便于页面给出确认提示。
+  /// 失败时保留之前的值不变。
   Future<bool> save({
     String? downloadDir,
     String? defaultOutputFormat,
     int? maxConcurrentDownloads,
     int? imageThreads,
+    String? imageFormat,
+    bool? defaultMerge,
   }) async {
     saving = true;
     errorMessage = '';
@@ -60,6 +64,8 @@ class SettingsController extends ChangeNotifier {
         defaultOutputFormat: defaultOutputFormat,
         maxConcurrentDownloads: maxConcurrentDownloads,
         imageThreads: imageThreads,
+        imageFormat: imageFormat,
+        defaultMerge: defaultMerge,
       );
       status = SettingsStatus.loaded;
       saving = false;

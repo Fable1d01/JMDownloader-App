@@ -1,8 +1,8 @@
-import 'package:flutter_desktop/features/search/models.dart';
-import 'package:flutter_desktop/features/search/search_controller.dart';
+import 'package:jmdownloader_app/features/search/models.dart';
+import 'package:jmdownloader_app/features/search/search_controller.dart';
 
-/// Minimal [SearchApi] for widget tests: returns a fixed result page and
-/// records the queries it was asked for.
+/// 用于 widget 测试的极简 [SearchApi]：返回固定的结果页，
+/// 并记录被请求的查询。
 class FakeSearchApi implements SearchApi {
   final List<({String query, int page, SearchType type})> queries = [];
   SearchResultPage Function(String query, int page)? responder;

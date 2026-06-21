@@ -15,23 +15,55 @@ from jm_worker.services import normalize_album_id
 
 DEFAULT_DOWNLOAD_DIR = default_download_dir()
 
-# Output formats the worker knows how to produce. "images" is the plain
-# directory of downloaded images; the others map to jmcomic plugins.
+# worker 能够生成的输出格式。"images" 是下载图片的纯目录；其他格式对应 jmcomic 插件。
 OUTPUT_FORMATS = ("images", "pdf", "zip")
 DEFAULT_OUTPUT_FORMAT = "images"
 
-# How many download tasks may run at once. Extra tasks stay "queued" until a
-# slot frees. 1..10 keeps the bound sane for a desktop app.
+# 同时可运行的下载任务数量。超出的任务保持 "queued" 状态，直到有空闲槽位释放。
+# 1..10 的范围对桌面应用来说是合理的上限。
 DEFAULT_MAX_CONCURRENT = 3
 MIN_MAX_CONCURRENT = 1
 MAX_MAX_CONCURRENT = 10
 
-# Parallel image downloads inside a single task. This is the closest jmcomic
-# offers to a "speed" control: higher = faster but heavier on bandwidth/CPU.
-# Mirrors jmcomic's own default of 30.
+# 单个任务内并行下载图片的数量。这是 jmcomic 最接近「速度」控制的设置：
+# 值越高越快，但对带宽/CPU 的压力也越大。与 jmcomic 自身的默认值 30 保持一致。
 DEFAULT_IMAGE_THREADS = 30
 MIN_IMAGE_THREADS = 1
 MAX_IMAGE_THREADS = 50
+
+# 每一页保存时使用的图片文件格式。JM 提供的是 webp，而许多查看器对其支持不佳，
+# 因此我们默认转码为 PNG。jmcomic 从 download.image.suffix 读取目标后缀，并在其与
+# 源格式不同时通过 PIL 转换；"webp" 则保留源格式不做转换。
+IMAGE_FORMATS = ("png", "jpg", "webp")
+DEFAULT_IMAGE_FORMAT = "png"
+
+# pdf/zip 下载是把每个章节合并成单个文件，还是每个章节保留一个文件。
+# 默认按章节分文件；合并需显式开启。
+DEFAULT_MERGE = False
+
+
+def normalize_image_format(value) -> str:
+    text = str(value or "").strip().lower().lstrip(".")
+    if text == "jpeg":
+        text = "jpg"
+    if text not in IMAGE_FORMATS:
+        return DEFAULT_IMAGE_FORMAT
+    return text
+
+
+def coerce_bool(value, default: bool = False) -> bool:
+    """从 JSON 请求体和 store 中解析宽松的布尔值。
+
+    设置 store 把所有内容都保存为字符串，而 JSON 载荷可能携带真正的布尔值或
+    字符串；将两者都归一化为 Python 布尔值。
+    """
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
 
 
 def clamp_max_concurrent(value) -> int:
@@ -51,7 +83,7 @@ def clamp_image_threads(value) -> int:
 
 
 class DownloadCancelled(Exception):
-    """Raised inside jmcomic hooks to abort an in-progress download."""
+    """在 jmcomic hook 内部抛出，用于中止进行中的下载。"""
 
 
 @dataclass(frozen=True)
@@ -61,10 +93,12 @@ class DownloadSpec:
     download_dir: str
     output_format: str = DEFAULT_OUTPUT_FORMAT
     image_threads: int = DEFAULT_IMAGE_THREADS
+    image_format: str = DEFAULT_IMAGE_FORMAT
+    merge: bool = DEFAULT_MERGE
 
 
 class _TaskState:
-    """Mutable, thread-safe state for a single download task."""
+    """单个下载任务的可变、线程安全的状态。"""
 
     def __init__(
         self,
@@ -73,12 +107,14 @@ class _TaskState:
         photo_ids: Sequence[str],
         output_dir: str,
         output_format: str = DEFAULT_OUTPUT_FORMAT,
+        merge: bool = DEFAULT_MERGE,
     ) -> None:
         self.task_id = task_id
         self.album_id = album_id
         self.photo_ids = list(photo_ids)
         self.output_dir = output_dir
         self.output_format = output_format
+        self.merge = merge
         self.status = "queued"
         self.title = ""
         self.downloaded = 0
@@ -117,13 +153,14 @@ class _TaskState:
                 title=self.title,
                 output_dir=self.output_dir,
                 output_format=self.output_format,
+                merge=self.merge,
                 started_at=self.started_at,
                 finished_at=self.finished_at,
             )
 
 
 class ProgressSink:
-    """Hooks report progress here; the manager owns the counters."""
+    """钩子（hook）在此上报进度；计数器由 manager 持有。"""
 
     def __init__(self, task: _TaskState) -> None:
         self._task = task
@@ -148,10 +185,27 @@ class ProgressSink:
             self._task.downloaded += 1
 
 
-def _build_progress_downloader(sink: ProgressSink, cancel_event: threading.Event, by_photo: bool):
+def _build_progress_downloader(
+    sink: ProgressSink,
+    cancel_event: threading.Event,
+    by_photo: bool,
+    keep_photo_ids: set[str] | None = None,
+):
     from jmcomic import JmDownloader
 
     class _ProgressDownloader(JmDownloader):
+        def do_filter(self, detail):
+            # 仅用于「合并 + 选择部分章节」的路径：让整本相册走 download_album
+            # （这样 after_album 看到的是一个合并后的集合），但只保留所选的章节。
+            # 其他路径不会改动 detail。
+            if keep_photo_ids is not None and detail.is_album():
+                return [
+                    photo
+                    for photo in detail
+                    if str(photo.photo_id) in keep_photo_ids
+                ]
+            return detail
+
         def before_album(self, album):
             super().before_album(album)
             sink.set_title(getattr(album, "name", ""))
@@ -178,32 +232,44 @@ def _build_progress_downloader(sink: ProgressSink, cancel_event: threading.Event
     return _ProgressDownloader
 
 
-def _apply_output_format(option, output_format: str, by_photo: bool, output_dir: str) -> None:
-    """Attach the jmcomic plugin that produces the requested output format.
+def _apply_output_format(
+    option, output_format: str, output_dir: str, merge: bool = DEFAULT_MERGE
+) -> None:
+    """挂载用于生成所请求输出格式的 jmcomic 插件。
 
-    "images" leaves the plain image directory untouched; "pdf"/"zip" register
-    the corresponding plugin on the hook group that matches the download scope.
+    "images" 不会改动纯图片目录；"pdf"/"zip" 则注册对应的插件。
+
+    hook 分组控制打包的粒度：
+      - merge=False → after_photo，它每个章节触发一次（即便是整本相册下载时也是
+        如此），因此每个章节会成为各自独立的文件。img2pdf 按 photo id 命名，zip
+        按 photo title 命名；两者在各章节内都是唯一的。
+      - merge=True → after_album，jmcomic 在此把所有已下载的章节合并成一个以相册
+        命名的文件。
     """
     plugin_key = {"pdf": "img2pdf", "zip": "zip"}.get(output_format)
     if plugin_key is None:
         return
-    group = "after_photo" if by_photo else "after_album"
-    existing = list(option.plugins.get(group, []))
-    # The img2pdf/zip plugins default their output directory to os.getcwd(),
-    # which would dump PDFs/ZIPs into the repo root instead of the download
-    # folder. Pin the directory explicitly (img2pdf reads pdf_dir, zip reads
-    # zip_dir) so the artefact lands next to its images under output_dir.
+    group = "after_album" if merge else "after_photo"
+    # img2pdf/zip 插件默认把输出目录设为 os.getcwd()，这会把 PDF/ZIP 倾倒到仓库
+    # 根目录而非下载文件夹。显式固定该目录（img2pdf 读取 pdf_dir，zip 读取
+    # zip_dir），使产物落在 output_dir 下与其图片相邻。
     dir_key = "pdf_dir" if plugin_key == "img2pdf" else "zip_dir"
-    # jmcomic swallows plugin failures by default: a missing dependency or a
-    # validation error is only logged, so the task would report success while
-    # producing no PDF/ZIP. Force both gates open (safe=False re-raises in
-    # call_all_plugin; valid="raise" raises on parameter validation) so a
-    # broken plugin surfaces as a failed task instead of a silent no-op.
+    kwargs = {dir_key: output_dir}
+    if merge:
+        # 在 after_album 上，插件被调用时 album=<album>、photo=None。它们默认的
+        # filename_rule 读取 photo 字段（img2pdf 用 "Pid"，zip 用 "Ptitle"），在
+        # photo 缺失时会出错。改为以相册命名合并后的产物。
+        kwargs["filename_rule"] = "Aid" if plugin_key == "img2pdf" else "Atitle"
+    existing = list(option.plugins.get(group, []))
+    # jmcomic 默认会吞掉插件失败：缺少依赖或校验错误只会被记录，于是任务会在没有
+    # 生成任何 PDF/ZIP 的情况下报告成功。强制打开两道闸门（safe=False 让
+    # call_all_plugin 重新抛出；valid="raise" 在参数校验失败时抛出），使损坏的
+    # 插件以失败任务的形式暴露出来，而不是静默地什么都不做。
     existing.append({
         "plugin": plugin_key,
         "safe": False,
         "valid": "raise",
-        "kwargs": {dir_key: output_dir},
+        "kwargs": kwargs,
     })
     option.plugins[group] = existing
 
@@ -213,17 +279,34 @@ def _default_download_runner(spec: DownloadSpec, sink: ProgressSink, cancel_even
 
     option = jmcomic.JmOption.default()
     option.dir_rule.base_dir = spec.download_dir
-    # The closest thing jmcomic has to a speed control: the number of images
-    # fetched in parallel within a task. Higher = faster but heavier on
-    # bandwidth/CPU. jmcomic reads this from download.threading.image.
+    # jmcomic 最接近「速度」控制的设置：单个任务内并行抓取图片的数量。值越高越快，
+    # 但对带宽/CPU 的压力也越大。jmcomic 从 download.threading.image 读取该值。
     option.download.threading.image = spec.image_threads
+    # 目标图片文件格式。jmcomic 读取 download.image.suffix，并在其与源格式（JM 提供
+    # webp）不同时通过 PIL 转码。前导点是必需的；gif 无论如何都保留其原始格式。
+    option.download.image.suffix = f".{spec.image_format}"
 
-    by_photo = bool(spec.photo_ids)
-    _apply_output_format(option, spec.output_format, by_photo, spec.download_dir)
-    downloader_cls = _build_progress_downloader(sink, cancel_event, by_photo)
+    selected = list(spec.photo_ids)
+    # "merge" 通过 after_album hook 把每个章节打包成一个文件；否则每个章节经由
+    # after_photo 各自独立打包。只要下载的是部分章节，进度就按章节计数（使总数与
+    # 过滤后的集合匹配，进度条能够到达 100%）；只有整本相册一次性下载时，才按相册
+    # 页数计数。
+    by_photo_progress = bool(selected)
+    _apply_output_format(option, spec.output_format, spec.download_dir, spec.merge)
 
-    if by_photo:
-        for photo_id in spec.photo_ids:
+    if spec.merge:
+        # 合并模式始终经由 download_album，使 after_album hook 在整本相册上触发一次。
+        # 当只选择了部分章节时，do_filter 仅保留这些 photo，合并后的文件依然恰好覆盖
+        # 所选范围。
+        downloader_cls = _build_progress_downloader(
+            sink, cancel_event, by_photo_progress, keep_photo_ids=set(selected) or None
+        )
+        jmcomic.download_album(spec.album_id, option=option, downloader=downloader_cls)
+        return
+
+    downloader_cls = _build_progress_downloader(sink, cancel_event, by_photo_progress)
+    if selected:
+        for photo_id in selected:
             if cancel_event.is_set():
                 raise DownloadCancelled()
             jmcomic.download_photo(photo_id, option=option, downloader=downloader_cls)
@@ -242,6 +325,8 @@ class DownloadManager:
         store=None,
         max_concurrent: int = DEFAULT_MAX_CONCURRENT,
         image_threads: int = DEFAULT_IMAGE_THREADS,
+        image_format: str = DEFAULT_IMAGE_FORMAT,
+        default_merge: bool = DEFAULT_MERGE,
     ) -> None:
         self._download_dir = os.path.abspath(download_dir or DEFAULT_DOWNLOAD_DIR)
         self._runner = runner or _default_download_runner
@@ -251,8 +336,10 @@ class DownloadManager:
         self._counter = self._initial_counter()
         self._max_concurrent = clamp_max_concurrent(max_concurrent)
         self._image_threads = clamp_image_threads(image_threads)
-        # FIFO of task ids waiting for a slot, plus the count of tasks currently
-        # occupying one. The gate keeps at most _max_concurrent tasks running.
+        self._image_format = normalize_image_format(image_format)
+        self._default_merge = coerce_bool(default_merge, DEFAULT_MERGE)
+        # 等待槽位的任务 id 的 FIFO 队列，以及当前占用槽位的任务计数。
+        # 这道闸门最多让 _max_concurrent 个任务同时运行。
         self._queue: list[str] = []
         self._running = 0
 
@@ -271,26 +358,46 @@ class DownloadManager:
         with self._lock:
             return self._image_threads
 
+    @property
+    def image_format(self) -> str:
+        with self._lock:
+            return self._image_format
+
+    @property
+    def default_merge(self) -> bool:
+        with self._lock:
+            return self._default_merge
+
     def set_max_concurrent(self, value) -> None:
-        # Raising the cap may free slots for queued tasks, so pump afterwards.
+        # 提高上限可能为排队中的任务腾出槽位，因此之后调用 pump。
         with self._lock:
             self._max_concurrent = clamp_max_concurrent(value)
         self._pump()
 
     def set_image_threads(self, value) -> None:
-        # New downloads pick up the change; in-flight tasks keep their threads.
+        # 新的下载会采用该改动；进行中的任务保留各自的线程数。
         with self._lock:
             self._image_threads = clamp_image_threads(value)
 
+    def set_image_format(self, value) -> None:
+        # 新的下载会采用该改动；进行中的任务保留各自的格式。
+        with self._lock:
+            self._image_format = normalize_image_format(value)
+
+    def set_default_merge(self, value) -> None:
+        # 创建时未显式指定 merge 标志的新下载会采用该值；
+        # 进行中的任务保留它们创建时的设置。
+        with self._lock:
+            self._default_merge = coerce_bool(value, DEFAULT_MERGE)
+
     def set_download_dir(self, download_dir: str) -> None:
-        # New downloads pick up the change immediately; tasks already created
-        # keep the directory they were started with (stored on _TaskState).
+        # 新下载会立即采用该变更；已经创建的任务保留它们启动时的目录
+        # （存储在 _TaskState 上）。
         with self._lock:
             self._download_dir = os.path.abspath(download_dir)
 
     def _initial_counter(self) -> int:
-        # Continue task numbering past anything already persisted so restarts
-        # never reuse a task id.
+        # 让任务编号从已持久化的最大值继续递增，使重启后绝不会复用某个 task id。
         if self._store is None:
             return 0
         highest = 0
@@ -306,8 +413,7 @@ class DownloadManager:
         try:
             self._store.save(task.snapshot())
         except sqlite3.Error:
-            # A store closing during worker shutdown must not crash a
-            # late-finishing download thread.
+            # worker 关闭期间 store 被关闭，绝不能让一个晚结束的下载线程崩溃。
             pass
 
     def create_download(
@@ -315,16 +421,25 @@ class DownloadManager:
         raw_album_id: str,
         photo_ids: Sequence[str] | None = None,
         output_format: str = DEFAULT_OUTPUT_FORMAT,
+        merge: bool | None = None,
     ) -> DownloadTaskResponse:
         album_id = normalize_album_id(raw_album_id)
         normalized_photos = [normalize_album_id(pid) for pid in (photo_ids or [])]
         output_format = self._validate_output_format(output_format)
 
         with self._lock:
+            # 当调用方未指定 merge 时，默认采用 manager 配置的默认值；
+            # 显式传入的按任务值始终优先。
+            task_merge = self._default_merge if merge is None else coerce_bool(merge)
             self._counter += 1
             task_id = f"task-{self._counter}"
             task = _TaskState(
-                task_id, album_id, normalized_photos, self._download_dir, output_format
+                task_id,
+                album_id,
+                normalized_photos,
+                self._download_dir,
+                output_format,
+                task_merge,
             )
             self._tasks[task_id] = task
 
@@ -347,15 +462,15 @@ class DownloadManager:
         return value
 
     def _enqueue(self, task_id: str) -> None:
-        # Append to the waiting queue and start as many tasks as the concurrency
-        # cap allows. A task stays "queued" until a slot frees.
+        # 追加到等待队列，并在并发上限允许的范围内尽可能多地启动任务。
+        # 任务会保持 "queued" 状态，直到有空闲槽位释放。
         with self._lock:
             self._queue.append(task_id)
         self._pump()
 
     def _pump(self) -> None:
-        # Start queued tasks while slots remain. A task cancelled before it ever
-        # ran is finished here without consuming a slot.
+        # 在仍有空闲槽位时启动排队中的任务。一个在真正运行前就被取消的任务，
+        # 会在此处直接结束，而不占用槽位。
         to_start: list[_TaskState] = []
         to_cancel: list[_TaskState] = []
         with self._lock:
@@ -377,12 +492,15 @@ class DownloadManager:
     def _start_thread(self, task: _TaskState) -> None:
         with self._lock:
             image_threads = self._image_threads
+            image_format = self._image_format
         spec = DownloadSpec(
             album_id=task.album_id,
             photo_ids=list(task.photo_ids),
             download_dir=task.output_dir,
             output_format=task.output_format,
             image_threads=image_threads,
+            image_format=image_format,
+            merge=task.merge,
         )
         thread = threading.Thread(target=self._run, args=(task, spec), daemon=True)
         thread.start()
@@ -395,12 +513,12 @@ class DownloadManager:
             self._runner(spec, sink, task.cancel_event)
         except DownloadCancelled:
             self._finish(task, "cancelled")
-        except Exception as exc:  # noqa: BLE001 - surfaced to the client as task error
+        except Exception as exc:  # noqa: BLE001 - 作为任务错误暴露给客户端
             self._finish(task, "failed", str(exc))
         else:
             self._finish(task, "completed")
         finally:
-            # Free the slot and let any waiting task take it.
+            # 释放槽位，让任何等待中的任务可以接手。
             with self._lock:
                 if self._running > 0:
                     self._running -= 1
@@ -408,7 +526,7 @@ class DownloadManager:
 
     def _finish(self, task: _TaskState, status: str, error: str = "") -> None:
         with task.lock:
-            # A cancel that arrives after a clean finish should not override success.
+            # 在干净完成之后才到达的取消请求，不应覆盖已成功的状态。
             if status == "completed" and task.cancel_event.is_set():
                 status = "cancelled"
             task.status = status
@@ -428,8 +546,8 @@ class DownloadManager:
         raise self._not_found(task_id)
 
     def list_tasks(self) -> list[DownloadTaskResponse]:
-        # Store is the source of truth for ordering and history; overlay live
-        # in-memory snapshots so active tasks show fresh progress.
+        # store 是排序和历史记录的唯一可信来源；在其之上叠加实时的内存快照，
+        # 使进行中的任务能展示最新进度。
         with self._lock:
             live = {tid: state.snapshot() for tid, state in self._tasks.items()}
         if self._store is None:
@@ -445,8 +563,8 @@ class DownloadManager:
         return task.snapshot()
 
     def retry_task(self, task_id: str) -> DownloadTaskResponse:
-        # Reuse the same task id: a retry re-runs the original request, and
-        # jmcomic skips already-downloaded images, so this resumes in place.
+        # 复用同一个 task id：重试会重新执行原始请求，而 jmcomic 会跳过已下载的
+        # 图片，因此这相当于原地续传。
         with self._lock:
             task = self._tasks.get(task_id)
             if task is None:
@@ -459,6 +577,7 @@ class DownloadManager:
                     stored.photo_ids,
                     stored.output_dir or self._download_dir,
                     stored.output_format or DEFAULT_OUTPUT_FORMAT,
+                    stored.merge,
                 )
                 task.title = stored.title
                 task.status = stored.status
@@ -479,12 +598,12 @@ class DownloadManager:
         self._enqueue(task_id)
         return task.snapshot()
 
-    # Tasks in these states have stopped running and are safe to delete.
+    # 处于这些状态的任务已停止运行，可以安全删除。
     _TERMINAL_STATUSES = ("completed", "failed", "cancelled")
 
     def delete_task(self, task_id: str) -> None:
-        # A running or queued task must be cancelled before it can be removed,
-        # otherwise its thread would keep writing a row we just deleted.
+        # 正在运行或排队中的任务必须先取消才能删除，否则它的线程会继续写入一行
+        # 我们刚刚删掉的记录。
         with self._lock:
             task = self._tasks.get(task_id)
             stored = self._store.get(task_id) if self._store is not None else None
@@ -504,8 +623,8 @@ class DownloadManager:
             self._store.delete(task_id)
 
     def clear_history(self) -> list[str]:
-        # Remove every terminal task, leaving active downloads untouched.
-        # Returns the ids removed so callers can report what was cleared.
+        # 删除所有处于终态的任务，进行中的下载保持不动。
+        # 返回被删除的 id 列表，便于调用方报告清理了哪些任务。
         removed: list[str] = []
         with self._lock:
             live_terminal = {

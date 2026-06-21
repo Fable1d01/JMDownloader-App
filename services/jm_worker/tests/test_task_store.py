@@ -66,7 +66,7 @@ class TaskStoreTest(unittest.TestCase):
     def test_update_preserves_creation_order(self):
         self.store.save(_task("task-1"))
         self.store.save(_task("task-2"))
-        # Updating task-1 must not move it ahead of task-2.
+        # 更新 task-1 不能让它排到 task-2 前面。
         self.store.save(_task("task-1", status="completed"))
 
         tasks = self.store.list_tasks()

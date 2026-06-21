@@ -1,10 +1,12 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import 'settings_controller.dart';
 
-// Concurrency bounds mirror the worker's clamp ranges; the sliders cannot
-// produce a value the server would reject.
+// 并发上下限与 worker 的 clamp 范围保持一致；滑块不会
+// 产生服务端会拒绝的值。
 const int _minConcurrent = 1;
 const int _maxConcurrent = 10;
 const int _minThreads = 1;
@@ -22,10 +24,12 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   final TextEditingController _dirController = TextEditingController();
   String _format = 'images';
+  String _imageFormat = 'png';
+  bool _defaultMerge = false;
   int _maxConcurrentDownloads = 3;
   int _imageThreads = 30;
-  // The id of the settings snapshot the form fields were last synced from, so
-  // edits in progress are not clobbered when the controller notifies again.
+  // 表单字段上次同步自哪个设置快照的标识，这样
+  // 当 controller 再次通知时，正在编辑的内容不会被覆盖。
   String _syncedFrom = '';
 
   @override
@@ -51,14 +55,15 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {});
   }
 
-  /// Copies the loaded settings into the editable fields once per snapshot.
+  /// 每个快照只把已加载的设置拷贝进可编辑字段一次。
   void _syncFromSettings() {
     final settings = widget.controller.settings;
     if (settings == null) {
       return;
     }
     final marker = '${settings.downloadDir}|${settings.defaultOutputFormat}'
-        '|${settings.maxConcurrentDownloads}|${settings.imageThreads}';
+        '|${settings.maxConcurrentDownloads}|${settings.imageThreads}'
+        '|${settings.imageFormat}|${settings.defaultMerge}';
     if (marker == _syncedFrom) {
       return;
     }
@@ -68,16 +73,36 @@ class _SettingsPageState extends State<SettingsPage> {
     _maxConcurrentDownloads =
         settings.maxConcurrentDownloads.clamp(_minConcurrent, _maxConcurrent);
     _imageThreads = settings.imageThreads.clamp(_minThreads, _maxThreads);
+    _imageFormat = settings.imageFormat;
+    _defaultMerge = settings.defaultMerge;
   }
 
   Future<void> _browseForDir() async {
-    final selected = await FilePicker.platform.getDirectoryPath(
-      dialogTitle: '选择下载目录',
-      initialDirectory:
-          _dirController.text.trim().isEmpty ? null : _dirController.text.trim(),
-    );
-    if (selected != null && mounted) {
-      setState(() => _dirController.text = selected);
+    // file_picker 的 Windows 后端会对 initialDirectory 调用
+    // SHCreateItemFromParsingName，当该路径在磁盘上不存在时会抛出
+    // WindowsException——而全新安装时这正是默认状态，因为下载目录
+    // 是在首次下载时才惰性创建的。只有路径确实能解析时才传入，
+    // 这样对话框总能正常打开。
+    final current = _dirController.text.trim();
+    final initialDirectory =
+        current.isNotEmpty && Directory(current).existsSync() ? current : null;
+
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final selected = await FilePicker.platform.getDirectoryPath(
+        dialogTitle: '选择下载目录',
+        initialDirectory: initialDirectory,
+      );
+      if (selected != null && mounted) {
+        setState(() => _dirController.text = selected);
+      }
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      messenger.showSnackBar(
+        SnackBar(content: Text('打开文件夹选择器失败：$error')),
+      );
     }
   }
 
@@ -88,6 +113,8 @@ class _SettingsPageState extends State<SettingsPage> {
       defaultOutputFormat: _format,
       maxConcurrentDownloads: _maxConcurrentDownloads,
       imageThreads: _imageThreads,
+      imageFormat: _imageFormat,
+      defaultMerge: _defaultMerge,
     );
     if (!mounted) {
       return;
@@ -183,6 +210,50 @@ class _SettingsPageState extends State<SettingsPage> {
             selected: {_format},
             onSelectionChanged: (selection) =>
                 setState(() => _format = selection.first),
+          ),
+          const SizedBox(height: 24),
+          Text('打包方式', style: theme.textTheme.titleSmall),
+          Text(
+            '仅 PDF/ZIP 生效：分章节为每章一个文件，合并为整本合成一个文件。',
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: theme.colorScheme.outline),
+          ),
+          const SizedBox(height: 8),
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(
+                value: false,
+                label: Text('分章节'),
+                icon: Icon(Icons.collections_bookmark_outlined),
+              ),
+              ButtonSegment(
+                value: true,
+                label: Text('合并为单个文件'),
+                icon: Icon(Icons.merge_outlined),
+              ),
+            ],
+            selected: {_defaultMerge},
+            onSelectionChanged: (selection) =>
+                setState(() => _defaultMerge = selection.first),
+          ),
+          const SizedBox(height: 24),
+          Text('图片格式', style: theme.textTheme.titleSmall),
+          Text(
+            '禁漫原图为 webp，许多看图软件支持不佳。worker 会转码为所选格式，'
+            'PNG 无损、JPG 体积更小、webp 保留原图不转码。',
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: theme.colorScheme.outline),
+          ),
+          const SizedBox(height: 8),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'png', label: Text('PNG')),
+              ButtonSegment(value: 'jpg', label: Text('JPG')),
+              ButtonSegment(value: 'webp', label: Text('webp（原图）')),
+            ],
+            selected: {_imageFormat},
+            onSelectionChanged: (selection) =>
+                setState(() => _imageFormat = selection.first),
           ),
           const SizedBox(height: 24),
           Text('同时最大下载数', style: theme.textTheme.titleSmall),

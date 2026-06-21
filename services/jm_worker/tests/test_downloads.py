@@ -10,6 +10,7 @@ from jm_worker.downloads import (
     DownloadManager,
     _TaskState,
     _apply_output_format,
+    normalize_image_format,
 )
 from jm_worker.errors import WorkerError
 from jm_worker.task_store import TaskStore
@@ -73,7 +74,7 @@ class DownloadManagerTest(unittest.TestCase):
         manager = DownloadManager(runner=runner)
         task = manager.create_download("123")
 
-        # Wait until the runner thread is in-flight, then it must report running.
+        # 等到 runner 线程开始执行，此时它必须上报 running 状态。
         self.assertTrue(started.wait(timeout=2))
         self.assertTrue(
             _wait_for(lambda: manager.get_task(task.task_id).status == "running")
@@ -136,9 +137,9 @@ class DownloadManagerTest(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 404)
 
     def test_concurrency_cap_queues_extra_tasks(self):
-        # Each task blocks on its own gate keyed by album id, so the second can
-        # be held in "running" long enough to observe rather than racing to
-        # completion the moment the first frees its slot.
+        # 每个任务都在以 album id 为键的独立 gate 上阻塞，这样第二个任务可以
+        # 在 "running" 状态停留足够长的时间供观察，而不会在第一个任务释放槽位的
+        # 瞬间就竞速跑到完成。
         gates = {album: threading.Event() for album in ("111", "222")}
 
         def runner(spec, sink, cancel_event):
@@ -148,13 +149,13 @@ class DownloadManagerTest(unittest.TestCase):
         first = manager.create_download("111")
         second = manager.create_download("222")
 
-        # Only one slot: the first runs, the second waits in the queue.
+        # 只有一个槽位：第一个任务运行，第二个任务在队列中等待。
         self.assertTrue(
             _wait_for(lambda: manager.get_task(first.task_id).status == "running")
         )
         self.assertEqual(manager.get_task(second.task_id).status, "queued")
 
-        # Releasing the first frees the slot so the second starts running.
+        # 释放第一个任务腾出槽位，第二个任务随即开始运行。
         gates["111"].set()
         self.assertTrue(
             _wait_for(lambda: manager.get_task(second.task_id).status == "running")
@@ -173,6 +174,30 @@ class DownloadManagerTest(unittest.TestCase):
         self.assertTrue(_wait_for(lambda: "threads" in captured))
         self.assertEqual(captured["threads"], 12)
 
+    def test_image_format_passed_to_runner(self):
+        captured = {}
+
+        def runner(spec, sink, cancel_event):
+            captured["format"] = spec.image_format
+
+        manager = DownloadManager(runner=runner, image_format="jpg")
+        manager.create_download("123")
+
+        self.assertTrue(_wait_for(lambda: "format" in captured))
+        self.assertEqual(captured["format"], "jpg")
+
+    def test_image_format_defaults_to_png(self):
+        captured = {}
+
+        def runner(spec, sink, cancel_event):
+            captured["format"] = spec.image_format
+
+        manager = DownloadManager(runner=runner)
+        manager.create_download("123")
+
+        self.assertTrue(_wait_for(lambda: "format" in captured))
+        self.assertEqual(captured["format"], "png")
+
     def test_cancel_queued_task_finishes_without_running(self):
         release = threading.Event()
 
@@ -187,8 +212,8 @@ class DownloadManagerTest(unittest.TestCase):
         )
         self.assertEqual(manager.get_task(queued.task_id).status, "queued")
 
-        # Cancelling a still-queued task must resolve it to "cancelled" without
-        # ever invoking the runner or consuming the busy slot.
+        # 取消一个仍在排队的任务必须将其置为 "cancelled"，且全程不调用 runner、
+        # 也不占用繁忙槽位。
         manager.cancel_task(queued.task_id)
         release.set()
         self.assertTrue(
@@ -197,7 +222,7 @@ class DownloadManagerTest(unittest.TestCase):
 
 
 class _FakeOption:
-    """Stands in for JmOption.plugins for output-format mapping tests."""
+    """在输出格式映射测试中替代 JmOption.plugins。"""
 
     def __init__(self):
         self.plugins = {}
@@ -206,14 +231,16 @@ class _FakeOption:
 class OutputFormatTest(unittest.TestCase):
     def test_images_adds_no_plugin(self):
         option = _FakeOption()
-        _apply_output_format(option, "images", by_photo=False, output_dir="/out")
+        _apply_output_format(option, "images", output_dir="/out")
         self.assertEqual(option.plugins, {})
 
-    def test_pdf_registers_img2pdf_on_after_album(self):
+    def test_pdf_registers_img2pdf_on_after_photo(self):
+        # 始终挂在 after_photo 上：整本下载会按章节各生成一个 PDF，而不是
+        # 合并成单个文件。
         option = _FakeOption()
-        _apply_output_format(option, "pdf", by_photo=False, output_dir="/out")
+        _apply_output_format(option, "pdf", output_dir="/out")
         self.assertEqual(
-            option.plugins["after_album"],
+            option.plugins["after_photo"],
             [{
                 "plugin": "img2pdf",
                 "safe": False,
@@ -222,9 +249,9 @@ class OutputFormatTest(unittest.TestCase):
             }],
         )
 
-    def test_zip_registers_zip_on_after_photo_for_photo_scope(self):
+    def test_zip_registers_zip_on_after_photo(self):
         option = _FakeOption()
-        _apply_output_format(option, "zip", by_photo=True, output_dir="/out")
+        _apply_output_format(option, "zip", output_dir="/out")
         self.assertEqual(
             option.plugins["after_photo"],
             [{
@@ -237,10 +264,10 @@ class OutputFormatTest(unittest.TestCase):
 
     def test_apply_appends_to_existing_plugins(self):
         option = _FakeOption()
-        option.plugins["after_album"] = [{"plugin": "other"}]
-        _apply_output_format(option, "pdf", by_photo=False, output_dir="/out")
+        option.plugins["after_photo"] = [{"plugin": "other"}]
+        _apply_output_format(option, "pdf", output_dir="/out")
         self.assertEqual(
-            option.plugins["after_album"],
+            option.plugins["after_photo"],
             [
                 {"plugin": "other"},
                 {
@@ -250,6 +277,35 @@ class OutputFormatTest(unittest.TestCase):
                     "kwargs": {"pdf_dir": "/out"},
                 },
             ],
+        )
+
+    def test_merge_pdf_registers_img2pdf_on_after_album_with_album_rule(self):
+        # merge=True 时在 after_album 阶段打包，此时 photo 为 None；必须告诉插件
+        # 按 album id（"Aid"）命名，而不是用它默认的 photo 命名方式。
+        option = _FakeOption()
+        _apply_output_format(option, "pdf", output_dir="/out", merge=True)
+        self.assertEqual(
+            option.plugins["after_album"],
+            [{
+                "plugin": "img2pdf",
+                "safe": False,
+                "valid": "raise",
+                "kwargs": {"pdf_dir": "/out", "filename_rule": "Aid"},
+            }],
+        )
+        self.assertNotIn("after_photo", option.plugins)
+
+    def test_merge_zip_registers_zip_on_after_album_with_album_rule(self):
+        option = _FakeOption()
+        _apply_output_format(option, "zip", output_dir="/out", merge=True)
+        self.assertEqual(
+            option.plugins["after_album"],
+            [{
+                "plugin": "zip",
+                "safe": False,
+                "valid": "raise",
+                "kwargs": {"zip_dir": "/out", "filename_rule": "Atitle"},
+            }],
         )
 
     def test_create_download_carries_output_format(self):
@@ -275,6 +331,54 @@ class OutputFormatTest(unittest.TestCase):
             manager.create_download("123", output_format="cbz")
         self.assertEqual(raised.exception.status_code, 400)
         self.assertEqual(raised.exception.code, "invalid_output_format")
+
+    def test_create_download_carries_explicit_merge(self):
+        captured = {}
+
+        def runner(spec, sink, cancel_event):
+            captured["merge"] = spec.merge
+
+        manager = DownloadManager(runner=runner)
+        task = manager.create_download("123", merge=True)
+
+        self.assertTrue(task.merge)
+        self.assertTrue(_wait_for(lambda: captured.get("merge") is True))
+
+    def test_create_download_uses_manager_default_merge(self):
+        captured = {}
+
+        def runner(spec, sink, cancel_event):
+            captured["merge"] = spec.merge
+
+        # 任务没有单独指定 merge 标志：以 manager 配置的默认值为准。
+        manager = DownloadManager(runner=runner, default_merge=True)
+        task = manager.create_download("123")
+
+        self.assertTrue(task.merge)
+        self.assertTrue(_wait_for(lambda: captured.get("merge") is True))
+
+    def test_create_download_defaults_merge_off(self):
+        manager = DownloadManager(runner=lambda *a: None)
+        task = manager.create_download("123")
+        self.assertFalse(task.merge)
+
+
+class NormalizeImageFormatTest(unittest.TestCase):
+    def test_known_formats_pass_through(self):
+        self.assertEqual(normalize_image_format("png"), "png")
+        self.assertEqual(normalize_image_format("jpg"), "jpg")
+        self.assertEqual(normalize_image_format("webp"), "webp")
+
+    def test_strips_leading_dot_and_lowercases(self):
+        self.assertEqual(normalize_image_format(".PNG"), "png")
+
+    def test_jpeg_alias_maps_to_jpg(self):
+        self.assertEqual(normalize_image_format("jpeg"), "jpg")
+
+    def test_unknown_and_empty_fall_back_to_png(self):
+        self.assertEqual(normalize_image_format("tiff"), "png")
+        self.assertEqual(normalize_image_format(""), "png")
+        self.assertEqual(normalize_image_format(None), "png")
 
 
 class DownloadManagerPersistenceTest(unittest.TestCase):
@@ -309,7 +413,7 @@ class DownloadManagerPersistenceTest(unittest.TestCase):
             _wait_for(lambda: manager.get_task(task.task_id).status == "completed")
         )
 
-        # Reopen with a fresh manager (simulates a worker restart).
+        # 用一个全新的 manager 重新打开（模拟 worker 重启）。
         reopened = DownloadManager(runner=runner, store=self._store())
         restored = reopened.get_task(task.task_id)
         self.assertEqual(restored.status, "completed")
@@ -335,7 +439,7 @@ class DownloadManagerPersistenceTest(unittest.TestCase):
 
         reopened = DownloadManager(runner=lambda *a: None, store=self._store())
         third = reopened.create_download("333")
-        # Must not collide with task-1 / task-2 from before the restart.
+        # 不能与重启前的 task-1 / task-2 冲突。
         self.assertEqual(third.task_id, "task-3")
 
     def test_retry_reruns_failed_task(self):
@@ -435,7 +539,7 @@ class DownloadManagerPersistenceTest(unittest.TestCase):
         release = threading.Event()
 
         def runner(spec, sink, cancel_event):
-            # task with album 999 blocks; others complete immediately.
+            # album 为 999 的任务会阻塞；其他任务立即完成。
             if spec.album_id == "999":
                 release.wait(timeout=2)
 

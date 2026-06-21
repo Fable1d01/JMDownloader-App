@@ -14,8 +14,8 @@ def _default_client_factory():
     return JmOption.default().new_jm_client()
 
 
-# Maps a search type to the jmcomic client method that scopes the query.
-# "site" is the default broad search; the others restrict to a single field.
+# 将搜索类型映射到对应的 jmcomic 客户端方法以限定查询范围。
+# "site" 是默认的广泛搜索；其他类型则限制在单一字段内。
 SEARCH_TYPES = ("site", "work", "author", "tag")
 DEFAULT_SEARCH_TYPE = "site"
 
@@ -73,8 +73,8 @@ class WorkerService:
             )
         page = max(1, page)
         client = self._client_factory()
-        # "site" searches every field; the others scope to a single one. jmcomic
-        # exposes a dedicated convenience method per scope.
+        # "site" 搜索所有字段；其他类型则限定在单一字段内。jmcomic
+        # 为每种范围提供了专门的便捷方法。
         method = {
             "site": "search_site",
             "work": "search_work",

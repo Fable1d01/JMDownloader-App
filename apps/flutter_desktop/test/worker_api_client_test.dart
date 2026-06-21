@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_desktop/features/album_detail/models.dart';
-import 'package:flutter_desktop/features/search/models.dart';
-import 'package:flutter_desktop/features/settings/models.dart';
-import 'package:flutter_desktop/infrastructure/worker/worker_api_client.dart';
+import 'package:jmdownloader_app/features/album_detail/models.dart';
+import 'package:jmdownloader_app/features/search/models.dart';
+import 'package:jmdownloader_app/features/settings/models.dart';
+import 'package:jmdownloader_app/infrastructure/worker/worker_api_client.dart';
 
 Future<HttpServer> startJsonServer(Map<String, Object?> body) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -19,8 +19,8 @@ Future<HttpServer> startJsonServer(Map<String, Object?> body) async {
   return server;
 }
 
-/// A server that records the method/path/body of each request and replies with
-/// a fixed JSON body, letting tests assert on what the client actually sent.
+/// 一个会记录每个请求的 method/path/body 并返回固定 JSON body 的 server，
+/// 让测试可以断言客户端实际发送了什么。
 Future<HttpServer> startRecordingServer(
   Map<String, Object?> body,
   List<({String method, String path, String body})> log,

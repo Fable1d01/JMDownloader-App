@@ -80,9 +80,9 @@ class _TaskTile extends StatelessWidget {
     return null;
   }
 
-  /// Runs a controller action and surfaces any failure as a SnackBar. The
-  /// controller swallows errors into [DownloadController.lastError], so we
-  /// inspect it after the call to decide whether to warn the user.
+  /// 执行 controller 的操作，并以 SnackBar 提示失败信息。
+  /// controller 会把错误吞进 [DownloadController.lastError]，所以调用后
+  /// 检查它来决定是否提醒用户。
   Future<void> _run(
     BuildContext context,
     Future<void> Function() action,

@@ -13,10 +13,10 @@ CREATE TABLE IF NOT EXISTS settings (
 
 
 class SettingsStore:
-    """SQLite-backed key-value store for worker settings.
+    """基于 SQLite 的 worker 设置键值存储。
 
-    Settings are small and read rarely, but a single shared connection guarded
-    by a lock keeps it consistent with TaskStore's threading model.
+    设置数据量小且很少读取，但用一个由锁守护的共享连接，可与 TaskStore 的
+    线程模型保持一致。
     """
 
     def __init__(self, db_path: str) -> None:

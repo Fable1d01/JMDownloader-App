@@ -1,14 +1,16 @@
-import 'package:flutter_desktop/features/settings/models.dart';
-import 'package:flutter_desktop/features/settings/settings_controller.dart';
+import 'package:jmdownloader_app/features/settings/models.dart';
+import 'package:jmdownloader_app/features/settings/settings_controller.dart';
 
-/// Minimal [SettingsApi] for widget tests: serves a fixed settings snapshot
-/// and records updates.
+/// 用于 widget 测试的极简 [SettingsApi]：提供一份固定的设置快照，
+/// 并记录更新。
 class FakeSettingsApi implements SettingsApi {
   WorkerSettings current = const WorkerSettings(
     downloadDir: r'D:\JMDownload\downloads',
     defaultOutputFormat: 'images',
     maxConcurrentDownloads: 3,
     imageThreads: 30,
+    imageFormat: 'png',
+    defaultMerge: false,
   );
   final List<
       ({
@@ -16,6 +18,8 @@ class FakeSettingsApi implements SettingsApi {
         String? defaultOutputFormat,
         int? maxConcurrentDownloads,
         int? imageThreads,
+        String? imageFormat,
+        bool? defaultMerge,
       })> updates = [];
 
   @override
@@ -27,12 +31,16 @@ class FakeSettingsApi implements SettingsApi {
     String? defaultOutputFormat,
     int? maxConcurrentDownloads,
     int? imageThreads,
+    String? imageFormat,
+    bool? defaultMerge,
   }) async {
     updates.add((
       downloadDir: downloadDir,
       defaultOutputFormat: defaultOutputFormat,
       maxConcurrentDownloads: maxConcurrentDownloads,
       imageThreads: imageThreads,
+      imageFormat: imageFormat,
+      defaultMerge: defaultMerge,
     ));
     current = WorkerSettings(
       downloadDir: downloadDir ?? current.downloadDir,
@@ -40,6 +48,8 @@ class FakeSettingsApi implements SettingsApi {
       maxConcurrentDownloads:
           maxConcurrentDownloads ?? current.maxConcurrentDownloads,
       imageThreads: imageThreads ?? current.imageThreads,
+      imageFormat: imageFormat ?? current.imageFormat,
+      defaultMerge: defaultMerge ?? current.defaultMerge,
     );
     return current;
   }

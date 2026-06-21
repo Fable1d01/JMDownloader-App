@@ -1,4 +1,4 @@
-# PyInstaller spec for the JM Helper worker.
+# PyInstaller spec for the JMDownloader worker.
 #
 # Produces a self-contained `jm_worker` folder (onedir) holding the worker
 # executable plus every dependency, so it runs on machines without Python.

@@ -58,10 +58,10 @@ def _row_to_response(row: sqlite3.Row) -> DownloadTaskResponse:
 
 
 class TaskStore:
-    """SQLite-backed persistence for download tasks.
+    """基于 SQLite 的下载任务持久化。
 
-    A single connection is shared across worker threads, guarded by a lock so
-    writes from concurrent download threads are serialized.
+    单个连接在多个 worker 线程间共享，并由锁守护，使来自并发下载线程的
+    写入被串行化。
     """
 
     def __init__(self, db_path: str) -> None:
@@ -87,8 +87,8 @@ class TaskStore:
             "started_at": task.started_at,
             "finished_at": task.finished_at,
         }
-        # Upsert on task_id: insert keeps the original seq, conflict updates
-        # in place so an update never reorders the task in list_tasks().
+        # 按 task_id 做 upsert：insert 保留原有的 seq，冲突时就地更新，
+        # 因此更新绝不会改变任务在 list_tasks() 中的顺序。
         placeholders = ", ".join(f":{column}" for column in _COLUMNS)
         updates = ", ".join(f"{column}=excluded.{column}" for column in _COLUMNS if column != "task_id")
         sql = (

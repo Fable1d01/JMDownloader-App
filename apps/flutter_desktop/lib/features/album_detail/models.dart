@@ -30,6 +30,7 @@ class DownloadTask {
     this.title = '',
     this.outputDir = '',
     this.outputFormat = 'images',
+    this.merge = false,
     this.startedAt,
     this.finishedAt,
   });
@@ -44,6 +45,10 @@ class DownloadTask {
   final String title;
   final String outputDir;
   final String outputFormat;
+
+  /// pdf/zip 任务是否将所有章节合并为单个文件。保留此字段，
+  /// 以便重新下载时使用相同的打包方式。
+  final bool merge;
   final double? startedAt;
   final double? finishedAt;
 
@@ -64,6 +69,7 @@ class DownloadTask {
       title: json['title'] as String? ?? '',
       outputDir: json['output_dir'] as String? ?? '',
       outputFormat: json['output_format'] as String? ?? 'images',
+      merge: json['merge'] as bool? ?? false,
       startedAt: (json['started_at'] as num?)?.toDouble(),
       finishedAt: (json['finished_at'] as num?)?.toDouble(),
     );

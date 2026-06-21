@@ -3,23 +3,26 @@ import 'package:flutter/material.dart';
 import '../download/download_controller.dart';
 import 'album_detail_controller.dart';
 
-/// Album detail and download view. Reached by tapping a search result (or
-/// submitting a JM number); the controller is already fetching the album when
-/// this page is pushed, so there is no id input here.
+/// 本子详情与下载视图。通过点击搜索结果（或提交 JM 号）进入；
+/// 跳转到本页时 controller 已经在拉取本子了，所以这里没有 id 输入框。
 class AlbumDetailPage extends StatefulWidget {
   const AlbumDetailPage({
     super.key,
     required this.controller,
     required this.downloadController,
     this.initialOutputFormat = 'images',
+    this.initialMerge = false,
   });
 
   final AlbumDetailController controller;
   final DownloadController downloadController;
 
-  /// Output format the dropdown starts on, sourced from the saved default in
-  /// settings so a user's preferred format is preselected.
+  /// 下拉框初始选中的输出格式，来自设置中保存的默认值，
+  /// 这样用户偏好的格式会被预选中。
   final String initialOutputFormat;
+
+  /// 合并开关初始是否打开，来自设置中保存的默认值。仅在输出格式为 pdf/zip 时有意义。
+  final bool initialMerge;
 
   @override
   State<AlbumDetailPage> createState() => _AlbumDetailPageState();
@@ -29,6 +32,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   final Set<String> _selected = {};
   String _selectionAlbumId = '';
   late String _outputFormat = widget.initialOutputFormat;
+  late bool _merge = widget.initialMerge;
 
   @override
   void initState() {
@@ -43,7 +47,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   }
 
   void _onControllerChanged() {
-    // Reset the chapter selection whenever a different album loads.
+    // 每当加载不同的本子时，重置章节选择。
     final loadedId = widget.controller.album?.albumId ?? '';
     if (loadedId != _selectionAlbumId) {
       _selectionAlbumId = loadedId;
@@ -61,6 +65,7 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
       album.albumId,
       photoIds: photoIds,
       output: _outputFormat,
+      merge: _merge,
     );
     if (!mounted) {
       return;
@@ -130,6 +135,21 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
                       DropdownMenuItem(value: 'zip', child: Text('ZIP')),
                     ],
                   ),
+                  const SizedBox(width: 12),
+                  // 合并只对 pdf/zip 生效；纯图片格式没有可合并的内容，
+                  // 所以在那种情况下禁用此开关。
+                  if (_outputFormat != 'images')
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Checkbox(
+                          value: _merge,
+                          onChanged: (value) =>
+                              setState(() => _merge = value ?? false),
+                        ),
+                        const Text('合并为单个文件'),
+                      ],
+                    ),
                 ],
               ),
               const SizedBox(height: 16),

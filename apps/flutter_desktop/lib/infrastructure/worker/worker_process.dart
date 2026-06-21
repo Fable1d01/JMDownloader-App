@@ -64,12 +64,12 @@ class WorkerProcessController {
     );
     _process = process;
 
-    // The worker emits one JSON startup line, then may keep writing to
-    // stdout/stderr (e.g. dependency logging). We must keep draining both
-    // pipes for the worker's lifetime: if nobody reads them, the OS pipe
-    // buffer (~64KB on Windows) fills up and the next write blocks the worker
-    // thread forever, hanging every subsequent request. So we listen instead
-    // of using `.first`, which would cancel the subscription and stop draining.
+    // worker 会先输出一行 JSON 启动信息，之后可能继续往
+    // stdout/stderr 写入（例如依赖库的日志）。在 worker 的整个生命周期里
+    // 我们必须持续排空这两个管道：如果没人读取，操作系统的管道
+    // 缓冲区（Windows 上约 64KB）会被填满，下一次写入就会永久阻塞 worker
+    // 线程，导致后续每个请求都挂起。所以这里用 listen 监听，而不是用
+    // `.first`，后者会取消订阅、停止排空。
     final startupCompleter = Completer<WorkerStartup>();
     _stdoutSub = process.stdout
         .transform(utf8.decoder)
@@ -83,7 +83,7 @@ class WorkerProcessController {
             startupCompleter.completeError(error);
           }
         }
-        // Subsequent lines are intentionally discarded; draining is the point.
+        // 后续的行会被有意丢弃；排空管道才是重点。
       },
       onError: (Object error) {
         if (!startupCompleter.isCompleted) {
@@ -98,7 +98,7 @@ class WorkerProcessController {
         }
       },
     );
-    // Drain stderr too so a chatty dependency cannot block on it either.
+    // stderr 同样要排空，免得话痨般的依赖库在它上面也被阻塞。
     _stderrSub = process.stderr.listen((_) {});
 
     return startupCompleter.future;

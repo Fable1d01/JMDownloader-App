@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 import 'models.dart';
 
-/// Scope a search to a single field. Mirrors the worker's `type` query param
-/// and jmcomic's typed search methods.
+/// 将搜索限定到单个字段。对应 worker 的 `type` 查询参数，
+/// 以及 jmcomic 的分类型搜索方法。
 enum SearchType {
   site('site', '综合'),
   work('work', '作品名'),
@@ -12,10 +12,10 @@ enum SearchType {
 
   const SearchType(this.wire, this.label);
 
-  /// Value sent to the worker's `/search?type=` parameter.
+  /// 发送给 worker `/search?type=` 参数的值。
   final String wire;
 
-  /// Human-facing label shown in the filter control.
+  /// 在筛选控件中展示的、面向用户的标签文案。
   final String label;
 }
 
@@ -74,7 +74,7 @@ class SearchResultsController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Re-runs the last query (and type) on a different page; used by pagination.
+  /// 在另一页上重新执行上一次的查询（及类型）；供分页使用。
   Future<void> goToPage(int page) async {
     if (_lastQuery.isEmpty) {
       return;

@@ -1,18 +1,24 @@
-import 'package:flutter_desktop/features/album_detail/models.dart';
-import 'package:flutter_desktop/features/download/download_controller.dart';
+import 'package:jmdownloader_app/features/album_detail/models.dart';
+import 'package:jmdownloader_app/features/download/download_controller.dart';
 
-/// Minimal [DownloadApi] for widget tests: records calls and returns a
-/// terminal task so the controller never starts a polling timer.
+/// 用于 widget 测试的极简 [DownloadApi]：记录调用，并返回一个
+/// 终态 task，使 controller 永远不会启动轮询定时器。
 class FakeDownloadApi implements DownloadApi {
-  final List<({String albumId, List<String> photoIds, String output})> created = [];
+  final List<
+      ({
+        String albumId,
+        List<String> photoIds,
+        String output,
+        bool? merge,
+      })> created = [];
   final List<String> cancelled = [];
   final List<String> retried = [];
   final List<String> deleted = [];
   bool cleared = false;
   List<DownloadTask> history = const [];
 
-  /// When set, the next cancel/retry call throws this error once, then clears.
-  /// Lets tests exercise the controller's failure-handling paths.
+  /// 设置后，下一次 cancel/retry 调用会抛出一次该错误，然后清空。
+  /// 让测试可以走通 controller 的失败处理路径。
   String? failNext;
 
   DownloadTask _task(String albumId, List<String> photoIds, String status) {
@@ -32,8 +38,14 @@ class FakeDownloadApi implements DownloadApi {
     String albumId,
     List<String> photoIds, {
     String output = 'images',
+    bool? merge,
   }) async {
-    created.add((albumId: albumId, photoIds: photoIds, output: output));
+    created.add((
+      albumId: albumId,
+      photoIds: photoIds,
+      output: output,
+      merge: merge,
+    ));
     return _task(albumId, photoIds, 'completed');
   }
 

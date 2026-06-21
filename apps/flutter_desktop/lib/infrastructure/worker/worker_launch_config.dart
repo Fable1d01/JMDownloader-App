@@ -1,12 +1,12 @@
 import 'dart:io';
 
-/// Describes how to start the local Python worker process.
+/// 描述如何启动本地的 Python worker 进程。
 ///
-/// The worker lives in this repository under `services/jm_worker` and runs
-/// inside its own virtualenv (`services/jm_worker/.venv`). That venv has
-/// `jm-helper-worker` installed editable together with all of its
-/// dependencies (jmcomic, ...), so launching its interpreter needs neither a
-/// `PYTHONPATH` override nor any path outside this repository.
+/// worker 位于本仓库的 `services/jm_worker` 下，运行在
+/// 自己的 virtualenv（`services/jm_worker/.venv`）中。该 venv 已经以
+/// editable 方式安装了 `jm-helper-worker` 及其全部
+/// 依赖（jmcomic 等），因此启动它的解释器既不需要
+/// 覆盖 `PYTHONPATH`，也不需要本仓库之外的任何路径。
 class WorkerLaunchConfig {
   const WorkerLaunchConfig({
     required this.executable,
@@ -18,9 +18,9 @@ class WorkerLaunchConfig {
   final List<String> arguments;
   final String workingDirectory;
 
-  /// Relative path (from the repo root) of the venv interpreter that should
-  /// run the worker. The venv is the marker we look for when locating the
-  /// repo root, so this doubles as the discovery anchor.
+  /// 用来运行 worker 的 venv 解释器相对路径（相对仓库根目录）。
+  /// venv 也是定位仓库根目录时寻找的标记，
+  /// 因此这同时充当了探测锚点。
   static String get _venvInterpreterRelative {
     final parts = ['services', 'jm_worker', '.venv'];
     if (Platform.isWindows) {
@@ -31,25 +31,24 @@ class WorkerLaunchConfig {
     return parts.join(Platform.pathSeparator);
   }
 
-  /// Relative path (from the app executable's directory) of the bundled,
-  /// frozen worker shipped in packaged builds. PyInstaller produces this as a
-  /// standalone executable that needs no Python install on the user's machine.
+  /// 打包构建中随附的、已冻结的 worker 相对路径（相对于 app 可执行文件
+  /// 所在目录）。PyInstaller 会把它打包成一个独立的可执行文件，
+  /// 用户机器上无需安装 Python 即可运行。
   static String get _packagedWorkerRelative {
     final exe = Platform.isWindows ? 'jm_worker.exe' : 'jm_worker';
     return ['worker', exe].join(Platform.pathSeparator);
   }
 
-  /// Resolves the launch configuration, preferring a packaged worker and
-  /// falling back to the development virtualenv.
+  /// 解析启动配置，优先使用打包的 worker，
+  /// 否则回退到开发环境的 virtualenv。
   ///
-  /// In a packaged build the frozen worker sits at `worker/jm_worker(.exe)`
-  /// next to the app executable; that is checked first. Otherwise the running
-  /// executable's directory and the current working directory are each walked
-  /// upwards until a directory containing `services/jm_worker/.venv/<interpreter>`
-  /// is found (the development layout). Throws [WorkerLaunchException] when
-  /// neither is present.
+  /// 在打包构建中，冻结的 worker 位于 app 可执行文件旁边的
+  /// `worker/jm_worker(.exe)`，会被最先检查。否则会从正在运行的
+  /// 可执行文件所在目录和当前工作目录分别逐层向上查找，
+  /// 直到找到包含 `services/jm_worker/.venv/<interpreter>` 的目录
+  /// （开发环境布局）。两者都不存在时抛出 [WorkerLaunchException]。
   factory WorkerLaunchConfig.resolve() {
-    // 1. Packaged worker next to the app executable.
+    // 1. app 可执行文件旁边的打包 worker。
     final exeDir = File(Platform.resolvedExecutable).parent;
     final packagedWorker = File(
       '${exeDir.path}${Platform.pathSeparator}$_packagedWorkerRelative',
@@ -62,8 +61,8 @@ class WorkerLaunchConfig {
       );
     }
 
-    // 2. Development virtualenv discovered by walking up from the executable
-    //    directory and the current working directory.
+    // 2. 通过从可执行文件目录和当前工作目录
+    //    逐级向上查找发现的开发用 virtualenv。
     final interpreterRelative = _venvInterpreterRelative;
     final candidates = <Directory>[
       File(Platform.resolvedExecutable).parent,
@@ -76,7 +75,7 @@ class WorkerLaunchConfig {
       while (dir != null) {
         final key = dir.path;
         if (!visited.add(key)) {
-          break; // already explored this branch from another candidate
+          break; // 这条分支已从其他候选项探索过
         }
         final interpreter = File('${dir.path}${Platform.pathSeparator}$interpreterRelative');
         if (interpreter.existsSync()) {
@@ -88,7 +87,7 @@ class WorkerLaunchConfig {
         }
         final parent = dir.parent;
         if (parent.path == dir.path) {
-          break; // reached filesystem root
+          break; // 已到达文件系统根目录
         }
         dir = parent;
       }

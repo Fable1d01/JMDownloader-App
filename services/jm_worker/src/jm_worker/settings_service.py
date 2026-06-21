@@ -4,29 +4,33 @@ from jm_worker.downloads import (
     DEFAULT_IMAGE_THREADS,
     DEFAULT_MAX_CONCURRENT,
     DEFAULT_OUTPUT_FORMAT,
+    IMAGE_FORMATS,
     OUTPUT_FORMATS,
     DownloadManager,
     clamp_image_threads,
     clamp_max_concurrent,
+    coerce_bool,
+    normalize_image_format,
 )
 from jm_worker.errors import WorkerError
 from jm_worker.settings_store import SettingsStore
 
 
-# Setting keys persisted in the store. download_dir falls back to the manager's
-# current directory and default_output_format falls back to the worker default.
+# 持久化在 store 中的设置键。download_dir 回退到 manager 当前的目录，
+# default_output_format 回退到 worker 默认值。
 KEY_DOWNLOAD_DIR = "download_dir"
 KEY_DEFAULT_OUTPUT_FORMAT = "default_output_format"
 KEY_MAX_CONCURRENT = "max_concurrent_downloads"
 KEY_IMAGE_THREADS = "image_threads"
+KEY_IMAGE_FORMAT = "image_format"
+KEY_DEFAULT_MERGE = "default_merge"
 
 
 class SettingsService:
-    """Reads and writes worker settings, applying side effects on update.
+    """读取并写入 worker 设置，并在更新时应用相应的副作用。
 
-    The store is the source of truth for persisted values; the download manager
-    holds the live download directory so a change takes effect for new tasks
-    without a restart.
+    store 是已持久化值的唯一可信来源；download manager 持有实时的下载目录，
+    因此修改会立即对新任务生效，无需重启。
     """
 
     def __init__(self, store: SettingsStore, download_manager: DownloadManager) -> None:
@@ -41,10 +45,14 @@ class SettingsService:
             KEY_DEFAULT_OUTPUT_FORMAT: self._store.get(
                 KEY_DEFAULT_OUTPUT_FORMAT, DEFAULT_OUTPUT_FORMAT
             ),
-            # Concurrency settings are integers; the manager holds the clamped
-            # live values, so report those rather than the raw stored strings.
+            # 并发设置是整数；manager 持有限幅后的实时值，因此上报这些值而非
+            # 存储中的原始字符串。
             KEY_MAX_CONCURRENT: self._manager.max_concurrent,
             KEY_IMAGE_THREADS: self._manager.image_threads,
+            # manager 持有归一化后的实时格式，因此上报该值。
+            KEY_IMAGE_FORMAT: self._manager.image_format,
+            # merge 开关的布尔默认值；manager 持有实时值。
+            KEY_DEFAULT_MERGE: self._manager.default_merge,
         }
 
     def update_settings(self, payload: dict) -> dict[str, object]:
@@ -56,6 +64,10 @@ class SettingsService:
             self._set_max_concurrent(payload[KEY_MAX_CONCURRENT])
         if KEY_IMAGE_THREADS in payload:
             self._set_image_threads(payload[KEY_IMAGE_THREADS])
+        if KEY_IMAGE_FORMAT in payload:
+            self._set_image_format(payload[KEY_IMAGE_FORMAT])
+        if KEY_DEFAULT_MERGE in payload:
+            self._set_default_merge(payload[KEY_DEFAULT_MERGE])
         return self.get_settings()
 
     def _set_download_dir(self, value) -> None:
@@ -84,8 +96,8 @@ class SettingsService:
         self._store.set(KEY_DEFAULT_OUTPUT_FORMAT, output_format)
 
     def _set_max_concurrent(self, value) -> None:
-        # clamp keeps the value in the supported range; store the clamped int as
-        # a string and apply it live so queued tasks may start immediately.
+        # clamp 会把值限制在支持的范围内；将限幅后的整数以字符串形式存储，并实时
+        # 应用，使排队中的任务可以立即开始。
         clamped = clamp_max_concurrent(value)
         self._store.set(KEY_MAX_CONCURRENT, str(clamped))
         self._manager.set_max_concurrent(clamped)
@@ -94,3 +106,17 @@ class SettingsService:
         clamped = clamp_image_threads(value)
         self._store.set(KEY_IMAGE_THREADS, str(clamped))
         self._manager.set_image_threads(clamped)
+
+    def _set_image_format(self, value) -> None:
+        # normalize 会把未知值强制归一为默认值而不是拒绝，与并发限幅的做法一致；
+        # 存储并应用归一化后的格式，使新的下载立即采用它。
+        normalized = normalize_image_format(value)
+        self._store.set(KEY_IMAGE_FORMAT, normalized)
+        self._manager.set_image_format(normalized)
+
+    def _set_default_merge(self, value) -> None:
+        # 该开关是布尔值；以 "1"/"0" 形式持久化（store 只保存字符串），
+        # 并实时应用，使新的下载默认采用所选的打包方式。
+        flag = coerce_bool(value)
+        self._store.set(KEY_DEFAULT_MERGE, "1" if flag else "0")
+        self._manager.set_default_merge(flag)

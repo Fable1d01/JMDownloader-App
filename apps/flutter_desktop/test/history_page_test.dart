@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_desktop/features/album_detail/models.dart';
-import 'package:flutter_desktop/features/download/download_controller.dart';
-import 'package:flutter_desktop/features/download/history_page.dart';
+import 'package:jmdownloader_app/features/album_detail/models.dart';
+import 'package:jmdownloader_app/features/download/download_controller.dart';
+import 'package:jmdownloader_app/features/download/history_page.dart';
 
 import 'support/fake_download_api.dart';
 
@@ -40,11 +40,11 @@ void main() {
 
     await _pumpHistory(tester, controller);
 
-    // running task-2 is excluded; two terminal records remain.
+    // 运行中的 task-2 被排除；剩下两条终态记录。
     expect(find.text('共 2 条记录'), findsOneWidget);
 
-    // task-2 is running, so loadHistory started a poller; dispose cancels it
-    // before the framework's pending-timer check runs.
+    // task-2 处于运行中，所以 loadHistory 启动了一个轮询器；dispose 会在
+    // 框架的 pending-timer 检查运行前取消它。
     controller.dispose();
   });
 
@@ -69,7 +69,7 @@ void main() {
     await _pumpHistory(tester, controller);
     await tester.tap(find.text('清空历史'));
     await tester.pumpAndSettle();
-    // Confirm in the dialog.
+    // 在对话框中确认。
     await tester.tap(find.widgetWithText(FilledButton, '清空'));
     await tester.pumpAndSettle();
 

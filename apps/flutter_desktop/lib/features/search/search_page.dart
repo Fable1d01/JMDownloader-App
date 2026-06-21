@@ -12,8 +12,8 @@ class SearchPage extends StatefulWidget {
 
   final SearchResultsController controller;
 
-  /// Invoked with a JM id when a result is tapped or a pure-number query is
-  /// submitted; the shell opens that album's detail page.
+  /// 点击某个结果或提交纯数字查询时，会带上 JM id 调用此回调；
+  /// 由 shell 打开对应本子的详情页。
   final ValueChanged<String> onOpenAlbum;
 
   @override
@@ -24,8 +24,8 @@ class _SearchPageState extends State<SearchPage> {
   final TextEditingController _queryController = TextEditingController();
   SearchType _type = SearchType.site;
 
-  // Matches a query that is nothing but digits (optionally JM-prefixed). Such
-  // input is treated as a direct album lookup rather than a keyword search.
+  // 匹配纯数字（可带 JM 前缀）的查询。这类输入会被当作直接打开本子
+  // 的查找，而非关键词搜索。
   static final RegExp _idQuery = RegExp(r'^\s*(?:JM)?\s*\d+\s*$',
       caseSensitive: false);
 
@@ -35,8 +35,8 @@ class _SearchPageState extends State<SearchPage> {
     super.dispose();
   }
 
-  /// Switches the active filter. If results are already showing for a keyword
-  /// query, re-run it under the new scope so the change takes effect at once.
+  /// 切换当前生效的筛选项。如果某个关键词查询已经展示了结果，
+  /// 就用新的范围重新执行，让切换立即生效。
   void _onTypeChanged(SearchType type) {
     setState(() => _type = type);
     final text = _queryController.text.trim();
@@ -52,11 +52,10 @@ class _SearchPageState extends State<SearchPage> {
   void _submit() {
     final text = _queryController.text.trim();
     if (text.isEmpty) {
-      widget.controller.search(text, type: _type); // surfaces the empty hint
+      widget.controller.search(text, type: _type); // 触发空输入提示
       return;
     }
-    // A pure JM number jumps straight to the detail page; anything else runs a
-    // scoped keyword search.
+    // 纯 JM 号直接跳转到详情页；其它内容则执行带范围的关键词搜索。
     if (_idQuery.hasMatch(text)) {
       final id = RegExp(r'\d+').allMatches(text).map((m) => m.group(0)).join();
       widget.onOpenAlbum(id);
@@ -107,8 +106,7 @@ class _SearchPageState extends State<SearchPage> {
   }
 }
 
-/// Lets the user scope the next search to a single field. A JM-number query
-/// ignores this and opens the album directly.
+/// 让用户把下一次搜索限定到某个字段。JM 号查询会忽略这里，直接打开本子。
 class _FilterBar extends StatelessWidget {
   const _FilterBar({required this.selected, required this.onChanged});
 

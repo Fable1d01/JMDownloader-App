@@ -16,11 +16,10 @@ class WorkerApiClient
     HttpClient? httpClient,
   }) : _httpClient = httpClient ?? _localHttpClient();
 
-  /// The worker always lives on 127.0.0.1. Under a global/TUN proxy the default
-  /// HttpClient honors the system proxy and tries to route even loopback
-  /// requests through it; the proxy can't dial back the worker's ephemeral port
-  /// and the call hangs until it times out. Forcing DIRECT keeps worker traffic
-  /// off the proxy entirely.
+  /// worker 始终运行在 127.0.0.1 上。在全局/TUN 代理下，默认的
+  /// HttpClient 会遵循系统代理，连回环请求也想经代理转发；而代理
+  /// 拨不通 worker 的临时端口，调用就会一直挂起直到超时。强制 DIRECT
+  /// 可以让 worker 流量完全绕开代理。
   static HttpClient _localHttpClient() {
     return HttpClient()..findProxy = (_) => 'DIRECT';
   }
@@ -44,12 +43,19 @@ class WorkerApiClient
     String albumId,
     List<String> photoIds, {
     String output = 'images',
+    bool? merge,
   }) async {
-    final json = await _sendJson('POST', '/downloads', {
+    final body = <String, Object?>{
       'album_id': albumId,
       'photo_ids': photoIds,
       'output': output,
-    });
+    };
+    // merge 未设置时整个省略，让 worker 回退到它
+    // 配置的默认值；只有调用方明确指定了值才发送。
+    if (merge != null) {
+      body['merge'] = merge;
+    }
+    final json = await _sendJson('POST', '/downloads', body);
     return DownloadTask.fromJson(json);
   }
 
@@ -118,6 +124,8 @@ class WorkerApiClient
     String? defaultOutputFormat,
     int? maxConcurrentDownloads,
     int? imageThreads,
+    String? imageFormat,
+    bool? defaultMerge,
   }) async {
     final body = <String, Object?>{};
     if (downloadDir != null) {
@@ -131,6 +139,12 @@ class WorkerApiClient
     }
     if (imageThreads != null) {
       body['image_threads'] = imageThreads;
+    }
+    if (imageFormat != null) {
+      body['image_format'] = imageFormat;
+    }
+    if (defaultMerge != null) {
+      body['default_merge'] = defaultMerge;
     }
     return WorkerSettings.fromJson(await _sendJson('PUT', '/settings', body));
   }

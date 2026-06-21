@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_desktop/infrastructure/worker/worker_process.dart';
+import 'package:jmdownloader_app/infrastructure/worker/worker_process.dart';
 
 void main() {
   test('WorkerStartup parses worker stdout line', () {

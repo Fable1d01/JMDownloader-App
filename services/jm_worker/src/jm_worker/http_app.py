@@ -88,8 +88,8 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
 
-        # Always drain the request body so an unread payload cannot abort the
-        # connection (Windows resets sockets that still hold unread bytes).
+        # 始终读完请求体，避免未读取的数据导致连接中断
+        # （Windows 会重置仍残留未读字节的 socket）。
         body = self._read_json_body()
         if body is None:
             return
@@ -101,6 +101,9 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
                     body.get("album_id", ""),
                     body.get("photo_ids") or [],
                     body.get("output") or "images",
+                    # 缺少 "merge" 表示「使用 worker 默认值」；
+                    # manager 会把 None 当作「回退到配置的默认值」。
+                    body.get("merge"),
                 ).to_dict(),
             ))
             return

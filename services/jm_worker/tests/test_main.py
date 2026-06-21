@@ -7,7 +7,7 @@ from jm_worker.main import _watch_parent_via_stdin, build_startup_message
 
 
 class _RecordingServer:
-    """Stands in for the HTTP server: records that shutdown() was called."""
+    """充当 HTTP 服务器：记录 shutdown() 是否被调用。"""
 
     def __init__(self):
         self.shutdown_called = threading.Event()
@@ -17,10 +17,10 @@ class _RecordingServer:
 
 
 class _BlockingStream:
-    """A binary stream whose read() blocks until close(), then returns EOF.
+    """一个二进制流，其 read() 会阻塞直到 close()，之后返回 EOF。
 
-    Mimics the worker's stdin pipe: it stays open (read blocks) while the
-    parent lives, and returns b"" (EOF) once the parent closes the pipe.
+    模拟 worker 的 stdin 管道：当父进程存活时它保持打开（read 阻塞），
+    一旦父进程关闭管道就返回 b""（EOF）。
     """
 
     def __init__(self):
@@ -47,15 +47,15 @@ class MainTest(unittest.TestCase):
 
 class WatchParentTest(unittest.TestCase):
     def test_shuts_down_on_eof(self):
-        # An already-closed stream reads EOF immediately, so the watcher must
-        # call shutdown() and return.
+        # 一个已关闭的流会立即读到 EOF，所以监视器必须
+        # 调用 shutdown() 并返回。
         server = _RecordingServer()
         _watch_parent_via_stdin(server, stream=io.BytesIO(b""))
         self.assertTrue(server.shutdown_called.is_set())
 
     def test_shuts_down_only_after_pipe_closes(self):
-        # While the pipe stays open the watcher blocks; closing it (the parent
-        # exiting) is what triggers shutdown.
+        # 只要管道保持打开，监视器就会阻塞；关闭管道（父进程
+        # 退出）才会触发 shutdown。
         server = _RecordingServer()
         stream = _BlockingStream()
         thread = threading.Thread(
@@ -64,15 +64,15 @@ class WatchParentTest(unittest.TestCase):
         thread.start()
         try:
             self.assertFalse(server.shutdown_called.wait(timeout=0.2))
-            stream.close()  # parent "exits"
+            stream.close()  # 父进程“退出”
             self.assertTrue(server.shutdown_called.wait(timeout=2))
         finally:
             stream.close()
             thread.join(timeout=2)
 
     def test_unreadable_stream_stops_watching_and_shuts_down(self):
-        # A stream that raises (closed underneath us) must not crash the thread;
-        # the finally still stops the server.
+        # 抛出异常的流（在我们脚下被关闭）不能让线程崩溃；
+        # finally 仍会停止服务器。
         class _BrokenStream:
             def read(self, _n):
                 raise ValueError("I/O operation on closed file")

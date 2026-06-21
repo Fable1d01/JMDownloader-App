@@ -69,6 +69,7 @@ class DownloadTaskResponse:
     title: str = ""
     output_dir: str = ""
     output_format: str = "images"
+    merge: bool = False
     started_at: float | None = None
     finished_at: float | None = None
 

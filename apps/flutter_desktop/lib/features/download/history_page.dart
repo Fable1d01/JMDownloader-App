@@ -210,7 +210,7 @@ class _Actions extends StatelessWidget {
   Future<void> _openDirectory(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      // explorer on Windows, open on macOS, xdg-open on Linux.
+      // Windows 用 explorer，macOS 用 open，Linux 用 xdg-open。
       final command = Platform.isWindows
           ? 'explorer'
           : Platform.isMacOS

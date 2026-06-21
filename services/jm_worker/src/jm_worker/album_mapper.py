@@ -63,8 +63,8 @@ def album_to_response(album) -> AlbumDetailResponse:
 
 
 def search_page_to_response(page, query: str, page_number: int) -> SearchResponse:
-    # A JM id query redirects to a single album; jmcomic wraps it as a
-    # one-item page. Treat that uniformly as a normal result list.
+    # JM id 查询会重定向到单个本子，jmcomic 会把它包装成只含一项的
+    # 分页结果。这里统一按普通结果列表处理。
     results = [
         SearchResultItem(
             album_id=_string_value(album_id),

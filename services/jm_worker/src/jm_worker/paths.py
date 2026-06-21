@@ -11,11 +11,11 @@ def _home() -> str:
 
 
 def default_data_dir() -> str:
-    """Per-user directory for the worker's databases (tasks/settings).
+    """worker 数据库（任务/设置）所在的每用户目录。
 
-    Defaults to a platform-standard application-data location so packaged
-    builds never write next to the executable or into an unpredictable CWD.
-    A ``JM_DATA_DIR`` env var still overrides this in :mod:`jm_worker.main`.
+    默认指向平台标准的应用数据位置，这样打包后的构建绝不会写到可执行文件旁边，
+    也不会写进不可预测的 CWD。``JM_DATA_DIR`` 环境变量仍可在 :mod:`jm_worker.main`
+    中覆盖该位置。
     """
     if sys.platform == "win32":
         base = os.environ.get("LOCALAPPDATA") or os.path.join(
@@ -29,9 +29,9 @@ def default_data_dir() -> str:
 
 
 def default_download_dir() -> str:
-    """Per-user directory where albums are saved by default.
+    """默认保存本子的按用户目录。
 
-    Lives under the user's Downloads folder so output is easy to find. The
-    settings page (and the ``JM_DOWNLOAD_DIR`` env var) can override it.
+    位于用户的 Downloads 文件夹下，便于查找输出文件。设置页（以及
+    ``JM_DOWNLOAD_DIR`` 环境变量）可以覆盖该目录。
     """
     return os.path.join(_home(), "Downloads", APP_NAME)

@@ -118,7 +118,7 @@ class WorkerSearchTest(unittest.TestCase):
         self.assertEqual(first.title, "结果一")
         self.assertEqual(first.tags, ["全彩", "无修正"])
         self.assertIn("123", first.cover_url)
-        # Missing tags default to an empty list rather than raising.
+        # 缺失的 tags 默认返回空列表，而不是抛出异常。
         self.assertEqual(response.results[1].tags, [])
 
     def test_search_rejects_blank_query(self):

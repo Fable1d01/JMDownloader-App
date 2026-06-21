@@ -83,8 +83,10 @@ class FakeDownloadManager:
             error="",
         )
 
-    def create_download(self, raw_album_id, photo_ids=None, output_format="images"):
-        self.created = (raw_album_id, list(photo_ids or []), output_format)
+    def create_download(
+        self, raw_album_id, photo_ids=None, output_format="images", merge=None
+    ):
+        self.created = (raw_album_id, list(photo_ids or []), output_format, merge)
         return self._task("running")
 
     def get_task(self, task_id):
@@ -222,7 +224,7 @@ class HttpAppTest(unittest.TestCase):
         self.assertEqual(status, 201)
         self.assertEqual(body["task_id"], "task-1")
         self.assertEqual(body["status"], "running")
-        self.assertEqual(self.manager.created, ("JM123", ["1"], "images"))
+        self.assertEqual(self.manager.created, ("JM123", ["1"], "images", None))
 
     def test_create_download_passes_output_format(self):
         status, _ = self.post_json(
@@ -230,7 +232,7 @@ class HttpAppTest(unittest.TestCase):
         )
 
         self.assertEqual(status, 201)
-        self.assertEqual(self.manager.created, ("123", [], "pdf"))
+        self.assertEqual(self.manager.created, ("123", [], "pdf", None))
 
     def test_get_download(self):
         status, body = self.get_json("/downloads/task-1")

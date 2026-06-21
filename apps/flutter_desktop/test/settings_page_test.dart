@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_desktop/features/settings/settings_controller.dart';
-import 'package:flutter_desktop/features/settings/settings_page.dart';
+import 'package:jmdownloader_app/features/settings/settings_controller.dart';
+import 'package:jmdownloader_app/features/settings/settings_page.dart';
 
 import 'support/fake_settings_api.dart';
 
@@ -33,14 +33,41 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), r'E:\comics');
-    // Switch the default format to PDF.
+    // 把默认格式切换为 PDF。
     await tester.tap(find.text('PDF'));
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    // 把图片格式切换为 JPG。
+    await tester.tap(find.text('JPG'));
+    await tester.pump();
+    // 表单会滚动；点击前先把保存按钮带入视野。
+    final saveButton = find.widgetWithText(FilledButton, '保存');
+    await tester.ensureVisible(saveButton);
+    await tester.tap(saveButton);
     await tester.pumpAndSettle();
 
     expect(api.updates.single.downloadDir, r'E:\comics');
     expect(api.updates.single.defaultOutputFormat, 'pdf');
+    expect(api.updates.single.imageFormat, 'jpg');
     expect(find.text('设置已保存'), findsOneWidget);
+  });
+
+  testWidgets('saving sends the chosen packaging mode', (tester) async {
+    final api = FakeSettingsApi();
+    final controller = SettingsController(api: api);
+
+    await _pumpSettings(tester, controller);
+    await tester.pumpAndSettle();
+
+    // 把打包方式从按章节切换为合并。
+    final mergeSegment = find.text('合并为单个文件');
+    await tester.ensureVisible(mergeSegment);
+    await tester.tap(mergeSegment);
+    await tester.pump();
+    final saveButton = find.widgetWithText(FilledButton, '保存');
+    await tester.ensureVisible(saveButton);
+    await tester.tap(saveButton);
+    await tester.pumpAndSettle();
+
+    expect(api.updates.single.defaultMerge, isTrue);
   });
 }
