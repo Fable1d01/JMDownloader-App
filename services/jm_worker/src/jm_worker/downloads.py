@@ -224,6 +224,15 @@ def _build_progress_downloader(
             if cancel_event.is_set():
                 raise DownloadCancelled()
             super().before_image(image, img_save_path)
+            # 续传 / 重试场景：jmcomic 默认开启缓存（download.cache=True），已存在
+            # 的图片会在 download_by_image_detail 里提前 return，绝不会触发
+            # after_image，因此 image_done 不会被调用。但 total 仍按完整页数计数，
+            # 于是进度会永远停在「本次新下载数 / 总数」、到不了 100%。在这里把这些
+            # 被跳过的已存在图片补计入 downloaded，使进度与磁盘实际状态一致。
+            # 注意：仅命中缓存且文件已存在时跳过；标志在调用 before_image 前由
+            # jmcomic 设好，用 getattr 兼容不同版本。
+            if getattr(image, "cache", False) and getattr(image, "exists", False):
+                sink.image_done()
 
         def after_image(self, image, img_save_path):
             super().after_image(image, img_save_path)
@@ -410,8 +419,23 @@ class DownloadManager:
     def _persist(self, task: _TaskState) -> None:
         if self._store is None:
             return
+        # 任务可能在下载线程收尾（_finish → _persist）的同时被 delete_task /
+        # clear_history 从 _tasks 移除并删库。save 用的是 upsert，若此时仍写入，
+        # 会把刚删掉的记录重新 INSERT 回去（“复活”）。因此写库前先确认任务仍被管理。
+        #
+        # 关键：sqlite 的 save（commit）绝不能放进 _lock 临界区，否则每次持久化都
+        # 会和调度逻辑（_pump/create/_start_thread）争抢同一把锁并被串行化，把写库
+        # commit 推迟到内存状态翻转之后很久——重启/重连读到的状态会落后于内存。
+        # 这里 _lock 只用于一次瞬时的 in 判断；真正的写库在锁外进行（store 自带锁，
+        # 线程安全）。删除与该检查之间仍可能有极窄的竞态窗口，但代价从“每次持久化
+        # 都串行化”降回基线水平。
+        snapshot = task.snapshot()
+        with self._lock:
+            still_managed = task.task_id in self._tasks
+        if not still_managed:
+            return
         try:
-            self._store.save(task.snapshot())
+            self._store.save(snapshot)
         except sqlite3.Error:
             # worker 关闭期间 store 被关闭，绝不能让一个晚结束的下载线程崩溃。
             pass
@@ -560,6 +584,17 @@ class DownloadManager:
     def cancel_task(self, task_id: str) -> DownloadTaskResponse:
         task = self._require_task(task_id)
         task.cancel_event.set()
+        # 排队中（尚未占用槽位）的任务不会自己结束：运行中的任务靠下载线程在
+        # 下一个 hook 处看到 cancel_event 后收尾，但还在 _queue 里等待的任务没有
+        # 线程在跑。若不在此处理，它会停在 "queued" 直到某个运行中任务恰好释放
+        # 槽位、_pump 才在出队时识别到取消——槽位占满时甚至永远不会发生。
+        # 因此这里直接把仍在排队的任务移出队列并立即收尾。
+        with self._lock:
+            queued = task_id in self._queue
+            if queued:
+                self._queue.remove(task_id)
+        if queued:
+            self._finish(task, "cancelled")
         return task.snapshot()
 
     def retry_task(self, task_id: str) -> DownloadTaskResponse:

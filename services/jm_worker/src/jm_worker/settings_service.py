@@ -56,6 +56,16 @@ class SettingsService:
         }
 
     def update_settings(self, payload: dict) -> dict[str, object]:
+        # 先校验整份 payload，再写入任何一项。否则一次 PUT 里前面的字段已落库、
+        # 后面的字段（如空的 download_dir）校验失败抛出异常，会留下“部分已保存、
+        # 部分失败”的不一致状态——而客户端只看到整体失败。会抛异常的只有
+        # download_dir（不能为空）和 default_output_format（枚举校验）；其余字段
+        # 走 clamp / normalize / coerce 容错，永不抛。这里只预检会抛的两项。
+        if KEY_DOWNLOAD_DIR in payload:
+            self._validate_download_dir(payload[KEY_DOWNLOAD_DIR])
+        if KEY_DEFAULT_OUTPUT_FORMAT in payload:
+            self._validate_output_format(payload[KEY_DEFAULT_OUTPUT_FORMAT])
+
         if KEY_DOWNLOAD_DIR in payload:
             self._set_download_dir(payload[KEY_DOWNLOAD_DIR])
         if KEY_DEFAULT_OUTPUT_FORMAT in payload:
@@ -70,7 +80,8 @@ class SettingsService:
             self._set_default_merge(payload[KEY_DEFAULT_MERGE])
         return self.get_settings()
 
-    def _set_download_dir(self, value) -> None:
+    @staticmethod
+    def _validate_download_dir(value) -> str:
         download_dir = str(value or "").strip()
         if not download_dir:
             raise WorkerError(
@@ -80,10 +91,10 @@ class SettingsService:
                 retryable=False,
                 status_code=400,
             )
-        self._store.set(KEY_DOWNLOAD_DIR, download_dir)
-        self._manager.set_download_dir(download_dir)
+        return download_dir
 
-    def _set_default_output_format(self, value) -> None:
+    @staticmethod
+    def _validate_output_format(value) -> str:
         output_format = str(value or "").strip().lower()
         if output_format not in OUTPUT_FORMATS:
             raise WorkerError(
@@ -93,6 +104,15 @@ class SettingsService:
                 retryable=False,
                 status_code=400,
             )
+        return output_format
+
+    def _set_download_dir(self, value) -> None:
+        download_dir = self._validate_download_dir(value)
+        self._store.set(KEY_DOWNLOAD_DIR, download_dir)
+        self._manager.set_download_dir(download_dir)
+
+    def _set_default_output_format(self, value) -> None:
+        output_format = self._validate_output_format(value)
         self._store.set(KEY_DEFAULT_OUTPUT_FORMAT, output_format)
 
     def _set_max_concurrent(self, value) -> None:

@@ -220,6 +220,31 @@ class DownloadManagerTest(unittest.TestCase):
             _wait_for(lambda: manager.get_task(queued.task_id).status == "cancelled")
         )
 
+    def test_cancel_queued_task_takes_effect_without_a_later_pump(self):
+        # 回归用例：取消一个排队中的任务必须“立即”生效，而不是等到某个运行中
+        # 的任务恰好结束、触发下一次 _pump 才被收尾。槽位被一个永不结束的任务
+        # 占满，因此在测试期间不会有任何 pump 发生；被取消的排队任务仍必须收尾。
+        block_forever = threading.Event()
+
+        def runner(spec, sink, cancel_event):
+            block_forever.wait(timeout=2)
+
+        manager = DownloadManager(runner=runner, max_concurrent=1)
+        running = manager.create_download("111")
+        queued = manager.create_download("222")
+        self.assertTrue(
+            _wait_for(lambda: manager.get_task(running.task_id).status == "running")
+        )
+        self.assertEqual(manager.get_task(queued.task_id).status, "queued")
+
+        # 不释放运行中的任务（不触发后续 pump），直接取消排队任务。
+        result = manager.cancel_task(queued.task_id)
+        self.assertEqual(result.status, "cancelled")
+        self.assertEqual(manager.get_task(queued.task_id).status, "cancelled")
+        # 运行中的任务不受影响，仍占用槽位。
+        self.assertEqual(manager.get_task(running.task_id).status, "running")
+        block_forever.set()
+
 
 class _FakeOption:
     """在输出格式映射测试中替代 JmOption.plugins。"""
