@@ -4,31 +4,42 @@ JMDownloader 是一个跨平台桌面应用，用 Flutter 提供界面，并通�
 
 ## 已实现
 
-- 启动本地 worker 并检查 `/health`。
-- 搜索为主入口：支持按综合/作品名/作者/标签筛选；输入纯 JM 号直接进入详情页，关键词则进入搜索结果页。
-- 点击搜索结果（或提交 JM 号）请求 `/albums/{albumId}`，渲染本子详情和章节列表。
-- 下载链路：选择「下载全部」或勾选章节「下载选中」，worker 在后台线程调用 `jmcomic` 下载，前端轮询进度，可取消。
-- 设置：自定义下载目录（可浏览选择）、默认输出格式、打包方式（分章节/合并）、图片格式、同时最大下载数、下载速度（单任务并发图片数）。
+- **启动与健康检查**：应用启动时拉起本地 worker，读取其启动信息（端口/base_url），并轮询 `/health` 确认就绪。worker 通过监视 stdin 与应用生命周期绑定，应用退出/崩溃时自动结束，不残留孤儿进程。
+- **搜索为主入口**：支持按综合/作品名/作者/标签筛选；输入纯 JM 号直接进入详情页，关键词则进入搜索结果页，结果支持翻页。
+- **本子详情**：点击搜索结果（或提交 JM 号）请求 `/albums/{albumId}`，渲染本子详情和章节列表。
+- **下载链路**：选择「下载全部」或勾选章节「下载选中」，worker 在后台线程调用 `jmcomic` 下载，前端按秒轮询进度。
+  - **取消**：进行中或排队中的任务都可即时取消。运行中的任务在下一张图片/章节边界停止；仅在队列中等待的任务会立即出队收尾，不必等到有槽位释放。
+  - **重试/续传**：失败或已取消的任务可重试，复用同一任务 id 原地续传。`jmcomic` 会跳过已下载的图片，进度会把这些已存在的图片一并计入，因此续传时进度条不会停在「本次新下载数」而能正确到达 100%。
+  - **重新下载**：历史里已完成的任务可「重新下载」，以原本的格式/章节范围重新入队。
+- **历史管理**：删除单条已结束的记录，或一键清空全部已结束记录（进行中的任务不受影响，已下载的文件不会被删除）。可从历史项打开下载目录。
+- **设置**：自定义下载目录（可浏览选择）、默认输出格式、打包方式（分章节/合并）、图片格式、同时最大下载数、下载速度（单任务并发图片数）。设置持久化到本地 worker，重启后依然生效。
 
 ## Worker HTTP 接口
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/health` | 健康检查 |
-| GET | `/search?query=&page=&type=` | 搜索；`type` 取 `site`/`work`/`author`/`tag`（默认 `site`） |
+| GET | `/search?query=&page=&type=` | 搜索；`type` 取 `site`/`work`/`author`/`tag`（默认 `site`），`page` 默认 1 |
 | GET | `/albums/{id}` | 本子详情（含章节列表） |
-| POST | `/downloads` | 创建下载任务，body `{album_id, photo_ids?, output?, merge?}`；`photo_ids` 为空表示下载全本，`merge` 省略时取设置中的默认打包方式 |
-| GET | `/downloads` | 列出全部任务 |
-| GET | `/downloads/{taskId}` | 查询任务进度（status/downloaded/total/error） |
-| POST | `/downloads/{taskId}/cancel` | 取消任务 |
-| POST | `/downloads/{taskId}/retry` | 重试失败/已取消的任务 |
+| POST | `/downloads` | 创建下载任务，body `{album_id, photo_ids?, output?, merge?}`；`photo_ids` 为空表示下载全本，`output` 省略时取 `images`，`merge` 省略时取设置中的默认打包方式 |
+| GET | `/downloads` | 列出全部任务（含历史，按创建时间倒序） |
+| GET | `/downloads/{taskId}` | 查询任务进度（status/downloaded/total/error 等） |
+| POST | `/downloads/{taskId}/cancel` | 取消任务（运行中或排队中均可） |
+| POST | `/downloads/{taskId}/retry` | 重试失败/已取消的任务（原地续传） |
+| DELETE | `/downloads/{taskId}` | 删除单条记录；仅允许删除已结束（completed/failed/cancelled）的任务，进行中的需先取消 |
+| DELETE | `/downloads` | 清空所有已结束的任务，返回被删除的 id 列表；进行中的任务保持不动 |
 | GET | `/settings` | 读取设置 |
-| PUT | `/settings` | 更新设置，键：`download_dir`/`default_output_format`/`image_format`/`max_concurrent_downloads`/`image_threads`/`default_merge` |
+| PUT | `/settings` | 更新设置，键：`download_dir`/`default_output_format`/`image_format`/`max_concurrent_downloads`/`image_threads`/`default_merge`。整份请求体先校验再统一应用，任一字段非法（如空目录、非法格式）则整体拒绝，不会出现部分字段已保存、部分失败的情况 |
 
-下载目录由环境变量 `JM_DOWNLOAD_DIR` 指定，默认 `./downloads`；也可在设置页持久化覆盖。
-并发设置：`max_concurrent_downloads`（同时进行的任务数，1–10）与 `image_threads`（单任务并发图片数，1–50）。
+任务状态为 `queued`/`running`/`completed`/`failed`/`cancelled`。后三者为终态。
+
+下载目录由环境变量 `JM_DOWNLOAD_DIR` 指定，默认用户 Downloads 下的应用目录；也可在设置页持久化覆盖。worker 数据库（任务/设置）默认写入平台标准的应用数据目录，可用 `JM_DATA_DIR` 覆盖。
+
+并发设置：`max_concurrent_downloads`（同时进行的任务数，1–10，默认 3）与 `image_threads`（单任务并发图片数，1–50，默认 30）。超出并发上限的任务保持 `queued`，待有空闲槽位再启动。
+
 图片格式：`image_format` 取 `png`/`jpg`/`webp`，默认 `png`。禁漫原图为 webp，worker 通过 jmcomic 的 `download.image.suffix` 转码；选 `webp` 则保留原图、不转码。
-打包方式：`default_merge`（bool，默认 `false`）仅对 PDF/ZIP 生效。`false` 为每章一个文件，`true` 为整本合成单个文件；创建任务时可用 body 的 `merge` 临时覆盖默认值。
+
+打包方式：`default_merge`（bool，默认 `false`）仅对 PDF/ZIP 生效。`false` 为每章一个文件，`true` 为整本合成单个文件；创建任务时可用 body 的 `merge` 临时覆盖默认值。设置中会做 clamp/归一化：并发与线程数超范围会被夹到边界，未知图片格式回退为默认值。
 
 ## 本地开发运行
 
