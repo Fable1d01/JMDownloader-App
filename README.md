@@ -41,6 +41,14 @@ JMDownloader 是一个跨平台桌面应用，用 Flutter 提供界面，并通�
 
 打包方式：`default_merge`（bool，默认 `false`）仅对 PDF/ZIP 生效。`false` 为每章一个文件，`true` 为整本合成单个文件；创建任务时可用 body 的 `merge` 临时覆盖默认值。设置中会做 clamp/归一化：并发与线程数超范围会被夹到边界，未知图片格式回退为默认值。
 
+## 开源与第三方声明
+
+本项目使用第三方开源库 [`JMComic-Crawler-Python`](https://github.com/hect0x7/JMComic-Crawler-Python)（Python 包名：`jmcomic`）作为本地 worker 的核心 JM API 与下载能力来源。该项目基于 MIT License 开源。
+
+按照 MIT License 要求，本仓库保留其版权声明与许可协议文本；详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+本项目与 `JMComic-Crawler-Python` 上游仓库保持分离。除依赖调用外，如后续复制或修改上游源码，应在对应文件或第三方声明中继续保留原版权声明和 MIT License 文本。
+
 ## 本地开发运行
 
 ```bash
