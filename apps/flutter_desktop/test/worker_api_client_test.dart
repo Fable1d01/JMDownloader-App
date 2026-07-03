@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jmdownloader_app/features/album_detail/models.dart';
+import 'package:jmdownloader_app/features/favorites/models.dart';
 import 'package:jmdownloader_app/features/search/models.dart';
 import 'package:jmdownloader_app/features/settings/models.dart';
 import 'package:jmdownloader_app/infrastructure/worker/worker_api_client.dart';
@@ -151,6 +152,55 @@ void main() {
 
     expect(log.single.method, 'DELETE');
     expect(log.single.path, '/downloads/task-1');
+    await server.close(force: true);
+  });
+
+  test('login posts the credentials and decodes the status', () async {
+    final log = <({String method, String path, String body})>[];
+    final server = await startRecordingServer(
+      {'logged_in': true, 'username': 'alice'},
+      log,
+    );
+    final client = WorkerApiClient(baseUrl: 'http://127.0.0.1:${server.port}');
+
+    final AuthStatus status = await client.login('alice', 'secret');
+
+    expect(log.single.method, 'POST');
+    expect(log.single.path, '/auth/login');
+    expect(jsonDecode(log.single.body),
+        {'username': 'alice', 'password': 'secret'});
+    expect(status.loggedIn, isTrue);
+    expect(status.username, 'alice');
+    await server.close(force: true);
+  });
+
+  test('getFavorites sends page and folder and decodes the page', () async {
+    final log = <({String method, String path, String body})>[];
+    final server = await startRecordingServer({
+      'page': 2,
+      'total': 21,
+      'page_count': 2,
+      'folders': [
+        {'folder_id': '0', 'name': '全部'},
+      ],
+      'results': [
+        {
+          'album_id': '123',
+          'title': '收藏的本子',
+          'cover_url': 'https://cdn-msp.18comic.vip/media/albums/123_3x4.jpg',
+          'tags': [],
+        }
+      ],
+    }, log);
+    final client = WorkerApiClient(baseUrl: 'http://127.0.0.1:${server.port}');
+
+    final FavoritesPage page = await client.getFavorites(page: 2, folderId: '7');
+
+    expect(log.single.method, 'GET');
+    expect(log.single.path, '/favorites?page=2&folder_id=7');
+    expect(page.total, 21);
+    expect(page.folders.single.name, '全部');
+    expect(page.results.single.albumId, '123');
     await server.close(force: true);
   });
 

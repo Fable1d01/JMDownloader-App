@@ -4,9 +4,11 @@ import 'package:jmdownloader_app/app/app_shell.dart';
 import 'package:jmdownloader_app/features/album_detail/album_detail_controller.dart';
 import 'package:jmdownloader_app/features/album_detail/models.dart';
 import 'package:jmdownloader_app/features/download/download_controller.dart';
+import 'package:jmdownloader_app/features/favorites/favorites_controller.dart';
 import 'package:jmdownloader_app/features/search/search_controller.dart';
 import 'package:jmdownloader_app/features/settings/settings_controller.dart';
 
+import 'support/fake_auth_api.dart';
 import 'support/fake_download_api.dart';
 import 'support/fake_search_api.dart';
 import 'support/fake_settings_api.dart';
@@ -37,6 +39,7 @@ void main() {
         home: AppShell(
           albumDetailController: AlbumDetailController(api: SmokeAlbumApi()),
           downloadController: DownloadController(api: FakeDownloadApi()),
+          favoritesController: FavoritesController(api: FakeAuthApi()),
           searchController: SearchResultsController(api: FakeSearchApi()),
           settingsController: SettingsController(api: FakeSettingsApi()),
         ),
@@ -44,6 +47,7 @@ void main() {
     );
 
     expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Favorites'), findsOneWidget);
     expect(find.text('Queue'), findsOneWidget);
     expect(find.text('History'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);

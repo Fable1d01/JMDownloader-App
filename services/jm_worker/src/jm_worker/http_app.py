@@ -15,11 +15,13 @@ class WorkerHttpServer(ThreadingHTTPServer):
         service,
         download_manager,
         settings_service=None,
+        auth_service=None,
     ) -> None:
         super().__init__(server_address, request_handler_class)
         self.service = service
         self.download_manager = download_manager
         self.settings_service = settings_service
+        self.auth_service = auth_service
 
 
 class WorkerRequestHandler(BaseHTTPRequestHandler):
@@ -60,6 +62,22 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
         if path == "/settings":
             self._guard(lambda: self._send_json(
                 200, self.server.settings_service.get_settings()
+            ))
+            return
+
+        if path == "/auth/status":
+            self._guard(lambda: self._send_json(
+                200, self.server.auth_service.status()
+            ))
+            return
+
+        if path == "/favorites":
+            params = parse_qs(parsed.query)
+            page = params.get("page", ["1"])[0]
+            folder_id = params.get("folder_id", ["0"])[0]
+            self._guard(lambda: self._send_json(
+                200,
+                self.server.auth_service.favorites(page, folder_id).to_dict(),
             ))
             return
 
@@ -105,6 +123,21 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
                     # manager 会把 None 当作「回退到配置的默认值」。
                     body.get("merge"),
                 ).to_dict(),
+            ))
+            return
+
+        if path == "/auth/login":
+            self._guard(lambda: self._send_json(
+                200,
+                self.server.auth_service.login(
+                    body.get("username", ""), body.get("password", "")
+                ),
+            ))
+            return
+
+        if path == "/auth/logout":
+            self._guard(lambda: self._send_json(
+                200, self.server.auth_service.logout()
             ))
             return
 
@@ -223,7 +256,12 @@ class WorkerRequestHandler(BaseHTTPRequestHandler):
 
 
 def create_server(
-    host: str, port: int, service, download_manager, settings_service=None
+    host: str,
+    port: int,
+    service,
+    download_manager,
+    settings_service=None,
+    auth_service=None,
 ) -> WorkerHttpServer:
     return WorkerHttpServer(
         (host, port),
@@ -231,4 +269,5 @@ def create_server(
         service,
         download_manager,
         settings_service,
+        auth_service,
     )

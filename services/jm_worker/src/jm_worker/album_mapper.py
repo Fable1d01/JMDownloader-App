@@ -3,6 +3,8 @@ from __future__ import annotations
 from jm_worker.models import (
     AlbumDetailResponse,
     EpisodeResponse,
+    FavoriteFolderResponse,
+    FavoritesResponse,
     SearchResponse,
     SearchResultItem,
 )
@@ -79,5 +81,33 @@ def search_page_to_response(page, query: str, page_number: int) -> SearchRespons
         page=page_number,
         total=_int_value(getattr(page, "total", len(results))),
         page_count=_int_value(getattr(page, "page_count", 1)),
+        results=results,
+    )
+
+
+def favorite_page_to_response(page, page_number: int) -> FavoritesResponse:
+    # JmFavoritePage 的 content 与搜索页同构（album_id + {name, ...}），
+    # 复用 SearchResultItem，前端可以直接沿用搜索结果卡片。
+    results = [
+        SearchResultItem(
+            album_id=_string_value(album_id),
+            title=_string_value(ainfo.get("name", "")).strip(),
+            cover_url=_cover_url(_string_value(album_id)),
+            tags=_string_list(ainfo.get("tags", [])),
+        )
+        for album_id, ainfo in getattr(page, "content", [])
+    ]
+    folders = [
+        FavoriteFolderResponse(
+            folder_id=_string_value(folder_id),
+            name=_string_value(name).strip(),
+        )
+        for folder_id, name in getattr(page, "iter_folder_id_name", lambda: [])()
+    ]
+    return FavoritesResponse(
+        page=page_number,
+        total=_int_value(getattr(page, "total", len(results))),
+        page_count=_int_value(getattr(page, "page_count", 1)),
+        folders=folders,
         results=results,
     )

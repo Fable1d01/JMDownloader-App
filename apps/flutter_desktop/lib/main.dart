@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'app/app_shell.dart';
 import 'features/album_detail/album_detail_controller.dart';
 import 'features/download/download_controller.dart';
+import 'features/favorites/favorites_controller.dart';
 import 'features/search/search_controller.dart';
 import 'features/settings/settings_controller.dart';
 import 'infrastructure/worker/worker_api_client.dart';
@@ -113,6 +114,7 @@ class JmHelperApp extends StatefulWidget {
 class _JmHelperAppState extends State<JmHelperApp> {
   late final AlbumDetailController _albumDetailController;
   late final DownloadController _downloadController;
+  late final FavoritesController _favoritesController;
   late final SearchResultsController _searchController;
   late final SettingsController _settingsController;
 
@@ -121,6 +123,7 @@ class _JmHelperAppState extends State<JmHelperApp> {
     super.initState();
     _albumDetailController = AlbumDetailController(api: widget.apiClient);
     _downloadController = DownloadController(api: widget.apiClient);
+    _favoritesController = FavoritesController(api: widget.apiClient);
     _searchController = SearchResultsController(api: widget.apiClient);
     _settingsController = SettingsController(api: widget.apiClient);
     // 用已持久化的历史填充队列，并恢复进行中的任务。
@@ -134,6 +137,7 @@ class _JmHelperAppState extends State<JmHelperApp> {
   void dispose() {
     _albumDetailController.dispose();
     _downloadController.dispose();
+    _favoritesController.dispose();
     _searchController.dispose();
     _settingsController.dispose();
     super.dispose();
@@ -150,6 +154,7 @@ class _JmHelperAppState extends State<JmHelperApp> {
       home: AppShell(
         albumDetailController: _albumDetailController,
         downloadController: _downloadController,
+        favoritesController: _favoritesController,
         searchController: _searchController,
         settingsController: _settingsController,
       ),

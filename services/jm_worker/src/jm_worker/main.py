@@ -5,6 +5,7 @@ import os
 import sys
 import threading
 
+from jm_worker.auth_service import AuthService
 from jm_worker.downloads import (
     DEFAULT_DOWNLOAD_DIR,
     DEFAULT_IMAGE_FORMAT,
@@ -109,7 +110,11 @@ def main() -> int:
         default_merge=default_merge,
     )
     settings_service = SettingsService(settings_store, download_manager)
-    server = create_server(HOST, 0, service, download_manager, settings_service)
+    # 登录会话（用户名 + cookies）与其他设置共用同一个 store 持久化。
+    auth_service = AuthService(store=settings_store)
+    server = create_server(
+        HOST, 0, service, download_manager, settings_service, auth_service
+    )
     _, port = server.server_address
     print(build_startup_message(port), flush=True)
     # 把 worker 的生命周期与启动方 app 绑定：当那个进程退出时，我们的 stdin 管道会

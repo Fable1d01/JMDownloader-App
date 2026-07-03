@@ -4,10 +4,13 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from jm_worker.errors import WorkerError
 from jm_worker.http_app import create_server
 from jm_worker.models import (
     AlbumDetailResponse,
     DownloadTaskResponse,
+    FavoriteFolderResponse,
+    FavoritesResponse,
     SearchResponse,
     SearchResultItem,
 )
@@ -64,6 +67,51 @@ class FakeSettingsService:
         return dict(self.settings)
 
 
+class FakeAuthService:
+    def __init__(self):
+        self.logged_in = False
+        self.username = ""
+        self.login_args = None
+        self.favorites_args = None
+
+    def status(self):
+        return {"logged_in": self.logged_in, "username": self.username}
+
+    def login(self, username, password):
+        if not password:
+            raise WorkerError(
+                code="login_failed",
+                message="登录失败，请检查用户名和密码。",
+                status_code=401,
+            )
+        self.login_args = (username, password)
+        self.logged_in = True
+        self.username = username
+        return self.status()
+
+    def logout(self):
+        self.logged_in = False
+        self.username = ""
+        return self.status()
+
+    def favorites(self, page=1, folder_id="0"):
+        self.favorites_args = (page, folder_id)
+        return FavoritesResponse(
+            page=int(page),
+            total=1,
+            page_count=1,
+            folders=[FavoriteFolderResponse(folder_id="0", name="全部")],
+            results=[
+                SearchResultItem(
+                    album_id="123",
+                    title="收藏的本子",
+                    cover_url="https://cdn-msp.18comic.vip/media/albums/123_3x4.jpg",
+                    tags=[],
+                )
+            ],
+        )
+
+
 class FakeDownloadManager:
     def __init__(self):
         self.created = None
@@ -116,8 +164,14 @@ class HttpAppTest(unittest.TestCase):
         self.manager = FakeDownloadManager()
         self.service = FakeService()
         self.settings_service = FakeSettingsService()
+        self.auth_service = FakeAuthService()
         self.server = create_server(
-            "127.0.0.1", 0, self.service, self.manager, self.settings_service
+            "127.0.0.1",
+            0,
+            self.service,
+            self.manager,
+            self.settings_service,
+            self.auth_service,
         )
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -211,6 +265,55 @@ class HttpAppTest(unittest.TestCase):
         )
         self.assertEqual(body["download_dir"], "/new/dir")
         self.assertEqual(body["default_output_format"], "pdf")
+
+    def test_auth_status(self):
+        status, body = self.get_json("/auth/status")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"logged_in": False, "username": ""})
+
+    def test_auth_login(self):
+        status, body = self.post_json(
+            "/auth/login", {"username": "alice", "password": "secret"}
+        )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(self.auth_service.login_args, ("alice", "secret"))
+        self.assertEqual(body, {"logged_in": True, "username": "alice"})
+
+    def test_auth_login_failure_returns_error(self):
+        request = Request(
+            self.base_url + "/auth/login",
+            data=json.dumps({"username": "alice", "password": ""}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as raised:
+            urlopen(request, timeout=2)
+
+        self.assertEqual(raised.exception.code, 401)
+
+    def test_auth_logout(self):
+        self.post_json("/auth/login", {"username": "alice", "password": "secret"})
+
+        status, body = self.post_json("/auth/logout", {})
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"logged_in": False, "username": ""})
+
+    def test_favorites_passes_page_and_folder(self):
+        status, body = self.get_json("/favorites?page=2&folder_id=7")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(self.auth_service.favorites_args, ("2", "7"))
+        self.assertEqual(body["results"][0]["album_id"], "123")
+        self.assertEqual(body["folders"][0]["name"], "全部")
+
+    def test_favorites_defaults(self):
+        status, _ = self.get_json("/favorites")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(self.auth_service.favorites_args, ("1", "0"))
 
     def test_not_found(self):
         with self.assertRaises(HTTPError) as raised:

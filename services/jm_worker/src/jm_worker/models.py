@@ -58,6 +58,30 @@ class SearchResponse:
 
 
 @dataclass(frozen=True)
+class FavoriteFolderResponse:
+    folder_id: str
+    name: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class FavoritesResponse:
+    page: int
+    total: int
+    page_count: int
+    folders: list[FavoriteFolderResponse]
+    results: list[SearchResultItem]
+
+    def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["folders"] = [folder.to_dict() for folder in self.folders]
+        data["results"] = [item.to_dict() for item in self.results]
+        return data
+
+
+@dataclass(frozen=True)
 class DownloadTaskResponse:
     task_id: str
     album_id: str

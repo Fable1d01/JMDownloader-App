@@ -43,6 +43,11 @@ class SettingsStore:
             )
             self._conn.commit()
 
+    def delete(self, key: str) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+            self._conn.commit()
+
     def all(self) -> dict[str, str]:
         with self._lock:
             rows = self._conn.execute("SELECT key, value FROM settings").fetchall()

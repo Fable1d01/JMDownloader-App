@@ -36,6 +36,14 @@ class SettingsStoreTest(unittest.TestCase):
             {"download_dir": "/tmp/jm-out", "default_output_format": "zip"},
         )
 
+    def test_delete_removes_key(self):
+        self.store.set("auth_username", "alice")
+        self.store.delete("auth_username")
+        self.assertIsNone(self.store.get("auth_username"))
+
+    def test_delete_missing_key_is_noop(self):
+        self.store.delete("missing")  # 不抛异常
+
     def test_persists_across_reopen(self):
         self.store.set("download_dir", "/tmp/persisted")
         self.store.close()

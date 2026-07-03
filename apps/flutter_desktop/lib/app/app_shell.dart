@@ -5,6 +5,8 @@ import '../features/album_detail/album_detail_page.dart';
 import '../features/download/download_controller.dart';
 import '../features/download/history_page.dart';
 import '../features/download/queue_page.dart';
+import '../features/favorites/favorites_controller.dart';
+import '../features/favorites/favorites_page.dart';
 import '../features/search/search_controller.dart';
 import '../features/search/search_page.dart';
 import '../features/settings/settings_controller.dart';
@@ -15,12 +17,14 @@ class AppShell extends StatefulWidget {
     super.key,
     required this.albumDetailController,
     required this.downloadController,
+    required this.favoritesController,
     required this.searchController,
     required this.settingsController,
   });
 
   final AlbumDetailController albumDetailController;
   final DownloadController downloadController;
+  final FavoritesController favoritesController;
   final SearchResultsController searchController;
   final SettingsController settingsController;
 
@@ -80,6 +84,10 @@ class _AppShellState extends State<AppShell> {
                 label: Text('Search'),
               ),
               NavigationRailDestination(
+                icon: Icon(Icons.favorite_outline),
+                label: Text('Favorites'),
+              ),
+              NavigationRailDestination(
                 icon: Icon(Icons.downloading),
                 label: Text('Queue'),
               ),
@@ -108,10 +116,15 @@ class _AppShellState extends State<AppShell> {
           onOpenAlbum: _openAlbum,
         );
       case 1:
-        return QueuePage(controller: widget.downloadController);
+        return FavoritesPageView(
+          controller: widget.favoritesController,
+          onOpenAlbum: _openAlbum,
+        );
       case 2:
-        return HistoryPage(controller: widget.downloadController);
+        return QueuePage(controller: widget.downloadController);
       case 3:
+        return HistoryPage(controller: widget.downloadController);
+      case 4:
         return SettingsPage(controller: widget.settingsController);
       default:
         return const Center(child: Text('敬请期待'));

@@ -12,6 +12,7 @@ JMDownloader 是一个跨平台桌面应用，用 Flutter 提供界面，并通�
   - **重试/续传**：失败或已取消的任务可重试，复用同一任务 id 原地续传。`jmcomic` 会跳过已下载的图片，进度会把这些已存在的图片一并计入，因此续传时进度条不会停在「本次新下载数」而能正确到达 100%。
   - **重新下载**：历史里已完成的任务可「重新下载」，以原本的格式/章节范围重新入队。
 - **历史管理**：删除单条已结束的记录，或一键清空全部已结束记录（进行中的任务不受影响，已下载的文件不会被删除）。可从历史项打开下载目录。
+- **登录与收藏**：在「Favorites」页登录禁漫账号后，可分页浏览账号收藏的本子（支持切换收藏夹），点击直接进入详情页下载。登录通过 jmcomic 内置的 login 插件完成；worker 只持久化用户名和登录 cookies（不保存密码），重启后自动恢复会话，cookies 失效时收藏请求会报错并引导重新登录。
 - **设置**：自定义下载目录（可浏览选择）、默认输出格式、打包方式（分章节/合并）、图片格式、同时最大下载数、下载速度（单任务并发图片数）。设置持久化到本地 worker，重启后依然生效。
 
 ## Worker HTTP 接口
@@ -28,6 +29,10 @@ JMDownloader 是一个跨平台桌面应用，用 Flutter 提供界面，并通�
 | POST | `/downloads/{taskId}/retry` | 重试失败/已取消的任务（原地续传） |
 | DELETE | `/downloads/{taskId}` | 删除单条记录；仅允许删除已结束（completed/failed/cancelled）的任务，进行中的需先取消 |
 | DELETE | `/downloads` | 清空所有已结束的任务，返回被删除的 id 列表；进行中的任务保持不动 |
+| GET | `/auth/status` | 登录状态，返回 `{logged_in, username}` |
+| POST | `/auth/login` | 登录，body `{username, password}`；失败返回 401，成功后会话持久化（仅 cookies，不存密码） |
+| POST | `/auth/logout` | 退出登录并清除持久化会话 |
+| GET | `/favorites?page=&folder_id=` | 收藏列表（需登录）；`page` 默认 1，`folder_id` 默认 `0`（全部），返回收藏夹列表与当页本子 |
 | GET | `/settings` | 读取设置 |
 | PUT | `/settings` | 更新设置，键：`download_dir`/`default_output_format`/`image_format`/`max_concurrent_downloads`/`image_threads`/`default_merge`。整份请求体先校验再统一应用，任一字段非法（如空目录、非法格式）则整体拒绝，不会出现部分字段已保存、部分失败的情况 |
 

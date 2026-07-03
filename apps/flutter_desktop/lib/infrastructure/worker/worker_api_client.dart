@@ -4,13 +4,15 @@ import 'dart:io';
 import '../../features/album_detail/album_detail_controller.dart';
 import '../../features/album_detail/models.dart';
 import '../../features/download/download_controller.dart';
+import '../../features/favorites/favorites_controller.dart';
+import '../../features/favorites/models.dart';
 import '../../features/search/models.dart';
 import '../../features/search/search_controller.dart';
 import '../../features/settings/models.dart';
 import '../../features/settings/settings_controller.dart';
 
 class WorkerApiClient
-    implements AlbumApi, DownloadApi, SearchApi, SettingsApi {
+    implements AlbumApi, AuthApi, DownloadApi, SearchApi, SettingsApi {
   WorkerApiClient({
     required this.baseUrl,
     HttpClient? httpClient,
@@ -111,6 +113,37 @@ class WorkerApiClient
       '/search?query=$encoded&page=$page&type=${type.wire}',
     );
     return SearchResultPage.fromJson(json);
+  }
+
+  @override
+  Future<AuthStatus> getAuthStatus() async {
+    return AuthStatus.fromJson(await _getJson('/auth/status'));
+  }
+
+  @override
+  Future<AuthStatus> login(String username, String password) async {
+    return AuthStatus.fromJson(await _sendJson('POST', '/auth/login', {
+      'username': username,
+      'password': password,
+    }));
+  }
+
+  @override
+  Future<AuthStatus> logout() async {
+    return AuthStatus.fromJson(
+      await _sendJson('POST', '/auth/logout', const {}),
+    );
+  }
+
+  @override
+  Future<FavoritesPage> getFavorites({
+    int page = 1,
+    String folderId = '0',
+  }) async {
+    final encodedFolder = Uri.encodeQueryComponent(folderId);
+    final json =
+        await _getJson('/favorites?page=$page&folder_id=$encodedFolder');
+    return FavoritesPage.fromJson(json);
   }
 
   @override
