@@ -3,6 +3,7 @@ import 'dart:ui' show AppExitResponse;
 import 'package:flutter/material.dart';
 
 import 'app/app_shell.dart';
+import 'app/jm_helper_material_app.dart';
 import 'features/album_detail/album_detail_controller.dart';
 import 'features/download/download_controller.dart';
 import 'features/favorites/favorites_controller.dart';
@@ -77,19 +78,15 @@ class _JmHelperBootstrapState extends State<JmHelperBootstrap> {
       future: _clientFuture,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return MaterialApp(
-            title: 'JMDownloader',
+          return JmHelperMaterialApp(
             theme: ThemeData(useMaterial3: true),
             home: Scaffold(
-              body: Center(
-                child: Text('Worker 启动失败：${snapshot.error}'),
-              ),
+              body: Center(child: Text('Worker 启动失败：${snapshot.error}')),
             ),
           );
         }
         if (!snapshot.hasData) {
-          return MaterialApp(
-            title: 'JMDownloader',
+          return JmHelperMaterialApp(
             theme: ThemeData(useMaterial3: true),
             home: const Scaffold(
               body: Center(child: CircularProgressIndicator()),
@@ -145,8 +142,7 @@ class _JmHelperAppState extends State<JmHelperApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'JMDownloader',
+    return JmHelperMaterialApp(
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
         useMaterial3: true,
