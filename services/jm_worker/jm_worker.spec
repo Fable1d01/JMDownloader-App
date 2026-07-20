@@ -8,6 +8,9 @@
 # (jmcomic YAML option templates, curl_cffi's bundled cacert + native libs)
 # that a bare module scan would miss.
 
+import sys
+from pathlib import Path
+
 from PyInstaller.utils.hooks import collect_all
 
 datas = []
@@ -19,6 +22,25 @@ for pkg in ("jmcomic", "curl_cffi", "img2pdf", "PIL", "commonx", "yaml"):
     datas += pkg_datas
     binaries += pkg_binaries
     hiddenimports += pkg_hidden
+
+
+# Conda-based Python builds keep several stdlib extension dependencies in
+# Library/bin. PyInstaller can miss them when freezing from a venv layered on
+# top of Anaconda, which breaks modules such as sqlite3 at runtime.
+for dll_name in (
+    "sqlite3.dll",
+    "liblzma.dll",
+    "libbz2.dll",
+    "ffi.dll",
+    "libexpat.dll",
+    "tk86t.dll",
+    "tcl86t.dll",
+):
+    for prefix in (Path(sys.prefix), Path(sys.base_prefix)):
+        dll_path = prefix / "Library" / "bin" / dll_name
+        if dll_path.exists():
+            binaries.append((str(dll_path), "."))
+            break
 
 
 a = Analysis(

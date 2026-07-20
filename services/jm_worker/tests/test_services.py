@@ -1,5 +1,6 @@
 import unittest
 
+from jm_worker import services as services_module
 from jm_worker.errors import WorkerError
 from jm_worker.services import WorkerService
 
@@ -60,6 +61,13 @@ class FakeAlbum:
 
 
 class WorkerServiceTest(unittest.TestCase):
+    def test_default_constructor_uses_default_client_factory(self):
+        service = WorkerService()
+
+        self.assertIs(
+            service._client_factory, services_module._default_client_factory
+        )
+
     def test_get_album_detail_uses_client_and_maps_album(self):
         fake_client = FakeClient(album=FakeAlbum())
         service = WorkerService(client_factory=lambda: fake_client)

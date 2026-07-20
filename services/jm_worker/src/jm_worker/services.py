@@ -35,7 +35,7 @@ def normalize_album_id(raw: str) -> str:
 
 class WorkerService:
     def __init__(self, client_factory: Callable[[], object] | None = None) -> None:
-        self._client_factory = client_factory or default_client_factory
+        self._client_factory = client_factory or _default_client_factory
 
     def get_album_detail(self, raw_album_id: str) -> AlbumDetailResponse:
         album_id = normalize_album_id(raw_album_id)
