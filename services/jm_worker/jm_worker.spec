@@ -11,9 +11,9 @@
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_data_files
 
-datas = []
+datas = collect_data_files("certifi")
 binaries = []
 hiddenimports = []
 
@@ -50,7 +50,7 @@ a = Analysis(
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
-    runtime_hooks=[],
+    runtime_hooks=["pyi_rth_ssl_cert.py"],
     excludes=["pytest", "PyInstaller"],
     noarchive=False,
 )
